@@ -4,9 +4,9 @@ import json
 
 from sqlalchemy import func, select
 
-from . import documents
-from .config import settings
-from .db import File, Record, session
+from ..config import settings
+from ..documents import reader
+from .tables import File, Record, session
 
 # ---- Tenders ------------------------------------------------------------------
 
@@ -38,7 +38,7 @@ def logo(tender_id: str) -> bytes | None:
 
 def requirements(tender_data: dict) -> list[dict]:
     """The ones the document numbers itself, or the ones the agent noted."""
-    return documents.numbered_requirements(tender_data["document"]) or tender_data.get("noted", [])
+    return reader.numbered_requirements(tender_data["document"]) or tender_data.get("noted", [])
 
 
 def note_requirements(tender_id: str, quotes: list[str]) -> list[dict]:
@@ -48,7 +48,7 @@ def note_requirements(tender_id: str, quotes: list[str]) -> list[dict]:
     """
     text, found = tender(tender_id)["document"], []
     for quote in quotes:
-        page = documents.find_page(text, quote)
+        page = reader.find_page(text, quote)
         if len(quote) < 15 or not page:
             raise ValueError(
                 f"These words are not in the document: {quote[:120]}. Copy the words exactly, from one place."
@@ -66,11 +66,11 @@ def add_tender(name: str, content: bytes, read_card=None) -> str:
 
     read_card is an AI model that finds the title, the agency and the dates. Without it, simple rules try.
     """
-    title, text = documents.read_file(name, content)
-    card = documents.guess_card(title, text)
+    title, text = reader.read_file(name, content)
+    card = reader.guess_card(title, text)
     if read_card:
-        card |= documents.confirmed(read_card(text), text)
-    terms = documents.contract(text)
+        card |= reader.confirmed(read_card(text), text)
+    terms = reader.contract(text)
     card |= {"value": terms["value"], "months": terms["months"]}
     with session() as s:
         s.get(Record, "company", with_for_update=True)  # one upload at a time, so two files can't get the same number
@@ -81,18 +81,18 @@ def add_tender(name: str, content: bytes, read_card=None) -> str:
 
 def load_tenders(s) -> None:
     """Save the tenders that come with the app. The agent reads the PDF files, not our lists."""
-    folder = settings().data_dir
-    for card in json.loads((folder / "real_tenders.json").read_text()):
+    folder = settings().data_dir / "tenders"
+    for card in json.loads((folder / "real.json").read_text()):
         name = card["source"].rsplit("/", 1)[1]
         _save(s, card | {"value": None, "months": None}, name, (folder / "real" / f"{card['id']}.pdf").read_bytes())
-    for card in json.loads((folder / "practice_tenders.json").read_text()):
+    for card in json.loads((folder / "practice.json").read_text()):
         content = (folder / "practice" / f"{card['id']}.pdf").read_bytes()
         _save(s, card | {"practice": True}, f"{card['reference']}.pdf", content)
 
 
 def _save(s, card: dict, name: str, content: bytes) -> None:
-    _, text = documents.read_file(name, content)
-    if "logo" not in card and (picture := documents.read_logo(content)):
+    _, text = reader.read_file(name, content)
+    if "logo" not in card and (picture := reader.read_logo(content)):
         s.merge(File(id=f"{card['id']}-logo", name="logo.png", content=picture))
         card = card | {"logo": f"/api/tenders/{card['id']}/logo"}
     about = {"name": name, "size": len(content), "pages": text.count("\f") + 1, "pdf": name.lower().endswith(".pdf")}

@@ -2,16 +2,16 @@
 
 import pytest
 
-from app import runs, store
-from app.agent import graph
-from app.answer import Answer, problems
+from app.agent import graph, runs
+from app.agent.answer import Answer, problems
+from app.database import store
 
 
 @pytest.fixture
 def good(analyse):
     """A correct answer for T-101, with the notebook that belongs to it."""
     run_id = analyse("T-101")
-    state = graph().get_state(runs._place(run_id)).values
+    state = graph.agent().get_state(runs._place(run_id)).values
     fields = Answer.model_fields.keys()
     answer = {k: v for k, v in state["result"].items() if k in fields}
     answer["quotes"] = [{k: q[k] for k in ("rule_id", "quote")} for q in answer["quotes"]]

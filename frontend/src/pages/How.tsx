@@ -46,7 +46,7 @@ export default function How({ settings }: { settings: Settings | null }) {
               "It runs the agent as a small graph: think, use tools, check, you decide. It saves the place after every step. If the server stops, the work continues from there.",
             )}
           </p>
-          <code dir="ltr">backend/app/agent.py</code>
+          <code dir="ltr">backend/app/agent/graph.py</code>
         </section>
         <section className="card">
           <h2>{t("MCP server")}</h2>
@@ -55,7 +55,7 @@ export default function How({ settings }: { settings: Settings | null }) {
               "MCP is a common plug between AI agents and tools. The tools run in their own container. The agent asks which tools exist, then calls them.",
             )}
           </p>
-          <code dir="ltr">backend/app/mcp_server.py</code>
+          <code dir="ltr">backend/app/mcp/server.py</code>
         </section>
         <section className="card">
           <h2>Langfuse</h2>
@@ -64,7 +64,7 @@ export default function How({ settings }: { settings: Settings | null }) {
               "It records each run, so you can see what the agent did, find slow steps and count the cost of the AI model.",
             )}
           </p>
-          <code dir="ltr">backend/app/tracing.py</code>
+          <code dir="ltr">backend/app/tracing/recorder.py</code>
           {settings?.langfuse ? (
             <p>
               <a href={settings.langfuse} target="_blank" rel="noreferrer">
@@ -101,7 +101,7 @@ export default function How({ settings }: { settings: Settings | null }) {
             "The AI model does not have the last word. Plain code compares its answer with what the tools found: every requirement, every number, every quoted rule. A wrong answer goes back to the agent.",
           )}
         </p>
-        <code dir="ltr">backend/app/answer.py</code>
+        <code dir="ltr">backend/app/agent/answer.py</code>
       </section>
     </>
   );

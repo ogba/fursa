@@ -14,8 +14,12 @@ os.environ |= {
 
 import pytest
 
-from app import brains, mcp_client, mcp_server, rag, runs, setup
+from app import setup
+from app.agent import brains, runs
 from app.config import Settings, settings
+from app.mcp import client as mcp_client
+from app.mcp import server as mcp_server
+from app.rag import rulebook
 
 Settings.model_config["env_file"] = None
 settings.cache_clear()
@@ -24,7 +28,7 @@ settings.cache_clear()
 @pytest.fixture(scope="session", autouse=True)
 def ready():
     setup.create_database()
-    rag.build_index()
+    rulebook.build_index()
 
 
 @pytest.fixture(autouse=True)

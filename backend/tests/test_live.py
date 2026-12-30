@@ -7,9 +7,10 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 import pytest
 from pydantic import SecretStr
 
-from app import brains, events, offline
+from app.agent import brains, offline
 from app.config import settings
-from app.db import Run, session
+from app.database import events
+from app.database.tables import Run, session
 
 
 class FakeOpenAI(BaseHTTPRequestHandler):
@@ -22,15 +23,15 @@ class FakeOpenAI(BaseHTTPRequestHandler):
         FakeOpenAI.asked.append(body)
         if self.status != 200:
             return self.reply(self.status, {"error": {"message": "no", "type": "x"}})
-        from app import agent
+        from app.agent import graph
 
-        book, state = agent.notebook.new(), agent.start_state("x", "live", "T-101")
+        book, state = graph.notebook.new(), graph.start_state("x", "live", "T-101")
         calls = {i["call_id"]: i for i in body["input"] if i.get("type") == "function_call"}
         for item in body["input"]:
             if item.get("type") == "function_call_output" and calls[item["call_id"]]["name"] != "submit_answer":
                 args = json.loads(calls[item["call_id"]]["arguments"])
                 args.pop("why")
-                agent.notebook.write(book, calls[item["call_id"]]["name"], args, json.loads(item["output"]))
+                graph.notebook.write(book, calls[item["call_id"]]["name"], args, json.loads(item["output"]))
         out = offline.next_step(state["case"], book, "")
         if out[0]["name"] == "submit_answer" and not FakeOpenAI.lied:
             FakeOpenAI.lied = True

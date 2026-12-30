@@ -6,12 +6,14 @@ Both return the same thing: the tools to call next. The app always shows which o
 import json
 import logging
 from functools import cache
+from pathlib import Path
 
 import openai
 
-from . import mcp_client, offline
+from ..config import settings
+from ..mcp import client as mcp_client
+from . import offline
 from .answer import Answer
-from .config import settings
 
 
 class BrainError(Exception):
@@ -73,7 +75,7 @@ def specs() -> list[dict]:
 
 
 def instructions() -> str:
-    text = (settings().data_dir / "instructions.md").read_text()
+    text = Path(__file__).with_name("instructions.md").read_text()
     return text.replace("{max_price_rise_pct}", f"{settings().max_price_rise_pct:g}")
 
 

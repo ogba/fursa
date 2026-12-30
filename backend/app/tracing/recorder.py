@@ -8,7 +8,7 @@ from functools import cache
 
 from langfuse import Langfuse
 
-from .config import settings
+from ..config import settings
 
 
 @cache
