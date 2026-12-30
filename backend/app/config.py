@@ -37,7 +37,7 @@ class Settings(BaseSettings):
     subcontract_limit_2026: float = 50
     subcontract_article_2019: str = "regulations-2019-118"
     subcontract_article_2026: str = "regulations-2026-142"
-    bidder_only_phrases: str = "bidder itself,partner is not accepted"
+    bidder_only_phrases: str = "bidder itself,partner is not accepted,commercial registration"
 
     # Search
     embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"

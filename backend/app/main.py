@@ -86,7 +86,7 @@ def list_tenders(
         sectors = s.scalars(select(Tender.sector).distinct().order_by(Tender.sector)).all()
         refs = [t.ref for t in rows]
         with_documents = set(s.scalars(select(TenderDocument.tender_ref).where(TenderDocument.tender_ref.in_(refs))))
-        latest = {r.tender_ref: run_row(r) for r in s.scalars(select(Assessment).where(Assessment.tender_ref.in_(refs)).order_by(Assessment.version))}
+        latest = newest_real(s.scalars(select(Assessment).where(Assessment.tender_ref.in_(refs))), "ref")
     return {"total": total, "sectors": sectors, "tenders": [
         {**tender_row(t), "has_documents": t.ref in with_documents, "latest": latest.get(t.ref)} for t in rows
     ]}
@@ -110,6 +110,8 @@ def read_upload(file: UploadFile) -> str:
             words = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(data)).pages[:60])
         except (PdfReadError, ValueError, KeyError) as error:
             raise HTTPException(422, "I can't open this PDF.") from error
+    elif (file.filename or "").lower().endswith(".pdf"):
+        raise HTTPException(422, "I can't open this PDF.")
     else:
         try:
             words = data.decode("utf-8")
@@ -149,8 +151,14 @@ def run_row(r: Assessment) -> dict:
     return {
         **setup.english().get(r.tender_ref, NO_ENGLISH), "id": r.id, "ref": r.tender_ref, "title": r.case["tender"]["title"], "agency": r.case["tender"]["agency"], "scenario": r.scenario,
         "version": r.version, "status": r.status, "mode": r.mode, "sample": r.sample, "created_at": r.created_at.isoformat(),
-        "decision": result.get("decision"), "headline": result.get("headline"), "changed": r.changes != company.Changes().model_dump(),
+        "decision": result.get("decision"), "headline": result.get("headline"), "changed": numbers.is_test(r), "changes": r.changes,
     }
+
+
+def newest_real(found, key: str) -> dict[str, dict]:
+    """The newest version for each key. A what-if test only counts when there is nothing else."""
+    rows = sorted(map(run_row, found), key=lambda row: (not row["changed"], row["version"]))
+    return {row[key]: row for row in rows}
 
 
 def find_run(run_id: str) -> Assessment:
@@ -187,7 +195,8 @@ def get_run(run_id: str) -> dict:
     return {
         **run_row(run), "result": run.result, "usage": run.usage, "cost": numbers.cost(run.usage), "seconds": run.seconds, "error": run.error,
         "decisions": run.decisions, "changes": run.changes, "requirements": run.case["requirements"], "documents": run.case["documents"],
-        "law": run.case["regime"], "published": run.case["tender"]["published"], "policy": run.case["company"]["finance"], "articles": articles_for(run.result), "versions": [run_row(v) for v in versions],
+        "law": run.case["regime"], "published": run.case["tender"]["published"], "policy": run.case["company"]["finance"],
+        "certifications": run.case["company"]["certifications"], "partner_names": {p["id"]: p["name"] for p in run.case["company"]["partners"]}, "articles": articles_for(run.result), "versions": [run_row(v) for v in versions],
     }
 
 
@@ -289,7 +298,7 @@ def delete_company(kind: company.Kind, record_id: str) -> dict:
 def list_scenarios() -> list[dict]:
     with session() as s:
         recordings = {r.scenario: {"mode": r.mode, "recorded_at": r.recorded_at.isoformat()} for r in s.scalars(select(Recording))}
-        latest = {r.scenario: run_row(r) for r in s.scalars(select(Assessment).where(Assessment.scenario.is_not(None)).order_by(Assessment.version))}
+        latest = newest_real(s.scalars(select(Assessment).where(Assessment.scenario.is_not(None))), "scenario")
     return [{**x, "document": bool(x["document"]), "recording": recordings.get(x["id"]), "latest": latest.get(x["id"])} for x in setup.scenarios()]
 
 
