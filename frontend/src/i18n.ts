@@ -26,10 +26,17 @@ const fill = (text: string, values: Values) => text.replace(/\{(\w+)\}/g, (_, ke
 /** Our own text. */
 export const t = (text: Text, values: Values = {}) => fill(lang === "ar" ? ar[text] : text, values);
 
-/** Text that comes from data, such as a job title. If we have no translation, it stays as it is. */
-export const tx = (text: string) => (lang === "ar" && (ar as Record<string, string>)[text]) || text;
+/** Text that comes from data, such as a job title. If we have no translation, it stays as it is.
+ *  "We don't meet M3." is looked up as "We don't meet {n}." */
+export function tx(text: string): string {
+  if (lang === "en") return text;
+  const all = ar as Record<string, string>, n = text.match(/M\d+/)?.[0] ?? "";
+  return all[text] ?? (n && all[text.replace(n, "{n}")] ? fill(all[text.replace(n, "{n}")], { n }) : text);
+}
+/** Data that has both languages: name and name_ar. */
+export const both = (of: any, name: string): string => (lang === "ar" && of[`${name}_ar`]) || of[name];
 
-// Western digits and the Gregorian calendar in both languages, like Etimad's own numbers.
+// Western digits and the Gregorian calendar in both languages.
 const locale = () => (lang === "ar" ? "ar-SA-u-ca-gregory-nu-latn" : "en-GB");
 export const num = (n: number) => n.toLocaleString("en-US");
 /** Keeps signs next to their number: -5 and 22%, also inside Arabic text. */
