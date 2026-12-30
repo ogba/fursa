@@ -31,9 +31,9 @@ from ..config import settings
 from ..database import events, store
 from ..mcp import client as mcp_client
 from ..rag import rulebook
-from ..tracing import recorder
+from ..tracing import recorder, story
 from . import notebook
-from .answer import Answer, problems
+from .answer import CHECKED, Answer, problems
 from .brains import BrainError, next_step
 
 
@@ -105,14 +105,9 @@ def think(state: State) -> Command[Literal["use_tools", "check"]]:
     if state["turns"] >= settings().agent_max_turns:
         raise BrainError(f"The agent did not finish within {settings().agent_max_turns} turns, so I stopped it.")
     _enter(state, "think")
-    live = state["mode"] == "live"
-    kind, about = ("generation", {"model": settings().openai_model}) if live else ("span", {})
-    with recorder.step("think", kind, state["items"][-3:], **about) as seen:
-        step = next_step(state["mode"], state["case"], state["items"], state["book"], state["question"])
-        calls = [i for i in step["items"] if i.get("type") == "function_call"]
-        seen.update(output=[{"tool": c["name"], "input": json.loads(c["arguments"])} for c in calls])
-        if live:
-            seen.update(usage_details=step["usage"])
+    number = events.step_number(state["run_id"])
+    step = next_step(state["mode"], state["case"], state["items"], state["book"], state["question"], number)
+    calls = [i for i in step["items"] if i.get("type") == "function_call"]
     events.add_usage(state["run_id"], step["usage"])
     if not calls:
         raise BrainError("The model answered without using a tool. Press Continue to try again.")
@@ -135,7 +130,10 @@ def use_tools(state: State) -> Command[Literal["think"]]:
             args = {}
         why = args.pop("why", "")
         events.add(state["run_id"], "tool_call", call=call["call_id"], tool=name, why=why, args=args)
-        with recorder.step(name, "tool", args) as seen:
+        title = f"{events.step_number(state['run_id'])} · Tool · {name}"
+        if about := args.get("requirement_id"):
+            title += f" ({about})"
+        with recorder.step(title, "tool", args, metadata={"why": why, "call_id": call["call_id"]}) as seen:
             try:
                 if name == "submit_answer":
                     raise mcp_client.ToolProblem(
@@ -149,7 +147,8 @@ def use_tools(state: State) -> Command[Literal["think"]]:
                 )
             except mcp_client.ToolProblem as problem:
                 result, ok = {"error": str(problem)}, False
-            seen.update(output=result, **({} if ok else {"level": "WARNING"}))
+                seen.update(level="WARNING", status_message=recorder.safe(str(problem)))
+            seen.update(output=result)
         seconds = round(time.monotonic() - started, 2)
         _pause(state)
         events.add(
@@ -165,13 +164,21 @@ def check(state: State) -> Command[Literal["think", "you_decide"]]:
     given = json.loads(call["arguments"])
     given.pop("why", None)
     needs = store.requirements(store.tender(state["case"]["tender_id"]))
-    with recorder.step("check", "guardrail", given) as seen:
+    title = f"{events.step_number(state['run_id'])} · Guardrail · attempt {state['returns'] + 1}"
+    shown, rules = recorder.view(story.claims, needs, book, given), {"what_is_checked": CHECKED}
+    with recorder.step(title, "guardrail", shown, metadata=rules) as seen:
         try:
             answer = Answer.model_validate(given)
             wrong = problems(needs, book, answer)
         except ValidationError as error:
             wrong = [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.errors()[:5]]
         seen.update(output={"passed": not wrong, "problems": wrong})
+        if wrong:
+            seen.update(
+                name=f"{title} · failed ({len(wrong)})", level="WARNING", status_message=recorder.safe(wrong[0])
+            )
+        else:
+            seen.update(name=f"{title} · passed")
     if wrong:
         events.add(state["run_id"], "returned", problems=wrong)
         if state["returns"] + 1 >= settings().agent_max_returns:
@@ -192,6 +199,12 @@ def check(state: State) -> Command[Literal["think", "you_decide"]]:
         ],
     }
     events.add(state["run_id"], "accepted", decision=answer.decision)
+    recorder.note(
+        f"{events.step_number(state['run_id'])} · Final recommendation · {answer.decision.replace('_', ' ').upper()}",
+        "chain",
+        recorder.view(story.evidence, result, book),
+        recorder.view(story.recommendation, result),
+    )
     return Command(
         update={"items": state["items"] + [_reply(call, {"accepted": True})], "result": result}, goto="you_decide"
     )

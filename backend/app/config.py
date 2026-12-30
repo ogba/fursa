@@ -2,6 +2,7 @@
 
 from functools import cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -36,6 +37,8 @@ class Settings(BaseSettings):
     langfuse_base_url: str = "http://localhost:3000"  # where the app sends its records
     langfuse_public_url: str = "http://localhost:3000"  # what your browser opens
     langfuse_project: str = "fursa"
+    # Whose words go into the record: "demo" = only the tenders that come with the app, "all", or "none"
+    trace_content: Literal["demo", "all", "none"] = "demo"
 
     # Rules
     partner_limit_pct: float = 30

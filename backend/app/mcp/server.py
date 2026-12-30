@@ -16,6 +16,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from ..prediction import win_model
 from ..rag import rulebook
+from ..tracing import recorder
 from . import tools
 
 
@@ -32,8 +33,16 @@ def _explain(tool: Callable) -> Callable:
     return call
 
 
+async def _same_record(ctx, call_next):
+    """The library passes on the place in the trace. This also passes on its labels, and what must stay hidden."""
+    with recorder.received(ctx.meta):
+        return await call_next(ctx)
+
+
 server = MCPServer(
-    "fursa-tools", instructions="Tools to decide whether to bid for a tender. They only read and calculate."
+    "fursa-tools",
+    instructions="Tools to decide whether to bid for a tender. They only read and calculate.",
+    middleware=[_same_record],
 )
 for tool in tools.ALL:
     server.tool()(_explain(tool))

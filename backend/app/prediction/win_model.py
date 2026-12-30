@@ -15,6 +15,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from ..config import settings
+from ..tracing import recorder
 
 NUMBERS = ["value_millions", "similar_projects", "margin_pct", "partner"]
 
@@ -34,19 +35,31 @@ def model():
 
 def win_chance(field: str, value: float, similar_projects: int, margin_pct: float, partner: bool) -> dict:
     pipe, score, bids = model()
-    row = pd.DataFrame(
-        [
-            {
-                "field": field,
-                "value_millions": value / 1_000_000,
-                "similar_projects": similar_projects,
-                "margin_pct": margin_pct,
-                "partner": int(partner),
-            }
-        ]
+    facts = {
+        "field": field,
+        "value_millions": value / 1_000_000,
+        "similar_projects": similar_projects,
+        "margin_pct": margin_pct,
+        "partner": int(partner),
+    }
+    chance = float(pipe.predict_proba(pd.DataFrame([facts]))[0, 1])
+    recorder.note(
+        recorder.titled("ML prediction", f"{chance:.0%} chance to win"),
+        "span",
+        facts,
+        {
+            "win_probability": round(chance, 4),
+            "predicted_class": "won" if chance >= 0.5 else "lost",
+            "confidence_in_that_class": round(max(chance, 1 - chance), 4),
+        },
+        metadata={
+            "model": "logistic regression (scikit-learn)",
+            "learned_from": f"{bids} mock past bids, 75% to learn and 25% to test",
+            "roc_auc_on_unseen_bids": score,
+        },
     )
     return {
-        "win_chance_pct": round(float(pipe.predict_proba(row)[0, 1]) * 100),
+        "win_chance_pct": round(chance * 100),
         "similar_projects": similar_projects,
         "learned_from": f"{bids} mock past bids",
         "score_on_unseen_bids": score,

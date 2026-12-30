@@ -168,8 +168,7 @@ export default {
   "Thinking: built-in rules": "التفكير: قواعد مدمجة",
   "{n} tokens": "{n} رمز",
   "{n} seconds": "{n} ثانية",
-  "See the full record in Langfuse": "شاهد السجل الكامل في Langfuse",
-  "Open in Langfuse": "افتح في Langfuse",
+  "View Full AI Trace": "عرض سجل الذكاء الاصطناعي الكامل",
   "Download everything": "حمّل كل شيء",
   "Print or save as PDF": "اطبع أو احفظ PDF",
 

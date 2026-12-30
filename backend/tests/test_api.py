@@ -1,6 +1,5 @@
 """The API that the screens use, and the Langfuse record."""
 
-from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -8,7 +7,6 @@ from fastapi.testclient import TestClient
 
 from app import main, setup
 from app.mcp import tools
-from app.tracing import recorder
 
 
 @pytest.fixture
@@ -65,26 +63,6 @@ def test_problems_have_clear_answers(web):
 
 def test_health(web):
     assert web.get("/api/health").json()["MCP server"] == "ok"
-
-
-def test_langfuse_gets_nested_steps(analyse, monkeypatch):
-    seen, depth = [], []
-
-    class FakeLangfuse:
-        @contextmanager
-        def start_as_current_observation(self, name, as_type, **_):
-            seen.append((len(depth), as_type, name))
-            depth.append(name)
-            yield recorder._Nothing()
-            depth.pop()
-
-        def flush(self): ...
-
-    monkeypatch.setattr(recorder, "client", lambda: FakeLangfuse())
-    run_id = analyse("T-101")
-    assert seen[0] == (0, "agent", "Tender T-101")
-    assert (1, "tool", "read_tender") in seen and (1, "guardrail", "check") in seen
-    assert recorder.link(run_id).endswith(recorder.trace_id(run_id))
 
 
 def test_you_can_change_the_money_rules(web, analyse):

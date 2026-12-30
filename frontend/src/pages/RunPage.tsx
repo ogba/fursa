@@ -73,6 +73,11 @@ function Loaded({
             <button onClick={() => setPaper({})}>
               <FileText size={17} aria-hidden /> {t("Open the document")}
             </button>
+            {run.trace && (
+              <a className="button" href={run.trace} target="_blank" rel="noreferrer">
+                <ExternalLink size={17} aria-hidden /> {t("View Full AI Trace")}
+              </a>
+            )}
             {!running && <Analyse tender={run.tender_id} settings={settings} again />}
           </>
         }
@@ -120,13 +125,6 @@ function Loaded({
               {run.usage.input ? ` · ${t("{n} tokens", { n: num(run.usage.input + run.usage.output) })}` : ""}
               {!running && ` · ${t("{n} seconds", { n: run.seconds })}`}
             </p>
-            {run.trace && (
-              <p className="under">
-                <a href={run.trace} target="_blank" rel="noreferrer">
-                  {t("See the full record in Langfuse")} <ExternalLink size={14} aria-hidden />
-                </a>
-              </p>
-            )}
           </div>
           <section className="card" aria-live="off">
             <div className="between">
@@ -155,11 +153,6 @@ function Loaded({
           <button onClick={() => print()}>
             <Printer size={17} aria-hidden /> {t("Print or save as PDF")}
           </button>
-          {run.trace && (
-            <a className="button" href={run.trace} target="_blank" rel="noreferrer">
-              <ExternalLink size={17} aria-hidden /> {t("Open in Langfuse")}
-            </a>
-          )}
         </p>
       )}
     </>
