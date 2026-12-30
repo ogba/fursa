@@ -6,6 +6,7 @@
 
 import json
 import sys
+import time
 import urllib.request
 from datetime import timedelta
 from functools import cache
@@ -28,6 +29,19 @@ def say(text: str) -> None:
 
 # ---- Real data ----------------------------------------------------------------
 
+def fetch(url: str, file: Path) -> None:
+    """Download one file. Try again a few times, because networks fail."""
+    for attempt in range(1, settings().download_tries + 1):
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:
+                file.write_bytes(response.read())
+            return
+        except OSError as error:
+            say(f"The download failed ({error}). Try {attempt} of {settings().download_tries}")
+            time.sleep(attempt * 2)
+    raise SystemExit("  I can't download the tenders. Check the internet and run make setup again. Finished files are kept.")
+
+
 def download() -> dict[str, pd.DataFrame]:
     """Get the public tender files once, and check each one before keeping it."""
     folder = settings().state_dir / "tenders"
@@ -38,7 +52,7 @@ def download() -> dict[str, pd.DataFrame]:
         if not file.exists():
             say(f"Downloading {name}")
             part = file.with_suffix(".part")
-            urllib.request.urlretrieve(f"{settings().dataset_url}/{name}.csv", part)
+            fetch(f"{settings().dataset_url}/{name}.csv", part)
             frame = pd.read_csv(part, dtype=str)
             if missing := COLUMNS - set(frame.columns):
                 raise SystemExit(f"{name} has changed. These columns are missing: {missing}")

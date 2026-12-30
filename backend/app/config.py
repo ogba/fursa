@@ -50,6 +50,7 @@ class Settings(BaseSettings):
         "train,test,updates/2026-10-13,updates/2026-10-19,updates/2026-10-26,updates/2026-11-02,updates/2026-11-09,"
         "updates/2026-11-16,updates/2026-11-23,updates/2026-12-07,updates/2026-12-23"
     )
+    download_tries: int = 4
     good_fit: float = 0.5  # tenders at or above this count as "matches us"
 
     # Storage
