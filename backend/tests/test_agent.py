@@ -19,7 +19,12 @@ def load_evaluation(evaluation_id: str) -> Evaluation:
 
 
 def list_called_tools(evaluation_id: str) -> list[str]:
-    return [event["tool"] for event in event_store.list_events(evaluation_id) if event["kind"] == "tool_call"]
+    """The names of the tools, in the order that the agent called them."""
+    tool_names = []
+    for event in event_store.list_events(evaluation_id):
+        if event["kind"] == "tool_call":
+            tool_names.append(event["tool"])
+    return tool_names
 
 
 @pytest.mark.parametrize(
@@ -112,9 +117,11 @@ def test_look_again_makes_the_agent_work_more(analyse):
 
 
 def test_it_continues_where_it_stopped(analyse, monkeypatch):
-    real_call_tool, called_tool_names = mcp_client.call_tool, []
+    real_call_tool = mcp_client.call_tool
+    called_tool_names = []
 
     def fails_once(name, arguments, tender_id):
+        """Works like the real function, but the fourth call fails."""
         called_tool_names.append(name)
         if len(called_tool_names) == 4:
             raise mcp_client.McpServerDown("The MCP server with the tools does not answer.")

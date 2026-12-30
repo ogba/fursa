@@ -1,7 +1,15 @@
-"""The tests use their own database and search index, so they never touch your demo."""
+"""Pytest reads this file first. It prepares what all tests need.
+
+The tests use their own database and search index, so they never touch your demo. No key is needed.
+
+    ready     once: create the test database and the search index
+    fresh     before every test: delete everything and load the first data again
+    analyse   a function for the tests: run the agent on one tender
+"""
 
 import os
 
+# This must come before the imports from app, because they read the settings
 server = os.environ.get("DATABASE_URL", "postgresql://fursa:fursa@localhost:5433/x").rsplit("/", 1)[0]
 os.environ |= {
     "DATABASE_URL": f"{server}/fursa_test",
@@ -21,12 +29,14 @@ from app.mcp import client as mcp_client
 from app.mcp import server as mcp_server
 from app.rag import rulebook
 
+# Your .env file must not change the tests
 Settings.model_config["env_file"] = None
 settings.cache_clear()
 
 
 @pytest.fixture(scope="session", autouse=True)
 def ready():
+    """Create the test database and the search index."""
     setup.create_database()
     rulebook.build_index()
 

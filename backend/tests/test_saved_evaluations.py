@@ -27,18 +27,19 @@ CHECKPOINT_TABLES = ("checkpoints", "checkpoint_blobs", "checkpoint_writes")
 
 
 def convert_from_json(value):
+    """A value from the JSON file, as PostgreSQL needs it. The file holds bytes as base64 text."""
     if isinstance(value, dict) and list(value) == ["base64"]:
         return base64.b64decode(value["base64"])
     return Jsonb(value) if isinstance(value, dict | list) else value
 
 
 def read_checkpoint_rows(connection) -> dict:
-    return {
-        table: connection.execute(
-            f"SELECT * FROM {table} WHERE thread_id = ANY(%s)", [[WAITING_ID, STOPPED_ID]]
-        ).fetchall()
-        for table in CHECKPOINT_TABLES
-    }
+    """What LangGraph has saved for the two old evaluations."""
+    rows_by_table = {}
+    for table in CHECKPOINT_TABLES:
+        query = f"SELECT * FROM {table} WHERE thread_id = ANY(%s)"
+        rows_by_table[table] = connection.execute(query, [[WAITING_ID, STOPPED_ID]]).fetchall()
+    return rows_by_table
 
 
 @pytest.fixture

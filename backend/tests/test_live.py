@@ -16,61 +16,32 @@ from app.database import evaluation_store, event_store
 class FakeOpenAI(BaseHTTPRequestHandler):
     """Thinks with our written rules, but speaks like OpenAI. Its first answer is wrong on purpose."""
 
-    status, received_requests, has_sent_wrong_answer = 200, [], False
+    status = 200
+    received_requests = []
+    has_sent_wrong_answer = False
 
     def do_POST(self):
+        """The app calls this address instead of OpenAI."""
+        # Step 1: Remember the request, so a test can look at it
         request_body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         FakeOpenAI.received_requests.append(request_body)
         if self.status != 200:
-            return self.reply(self.status, {"error": {"message": "no", "type": "x"}})
-        collected_evidence, initial_state = (
-            tool_evidence.create_empty_evidence(),
-            create_initial_state("x", "live", "T-101"),
-        )
-        tool_calls_by_id = {
-            item["call_id"]: item for item in request_body["input"] if item.get("type") == "function_call"
-        }
-        for item in request_body["input"]:
-            if (
-                item.get("type") == "function_call_output"
-                and tool_calls_by_id[item["call_id"]]["name"] != "submit_answer"
-            ):
-                arguments = json.loads(tool_calls_by_id[item["call_id"]]["arguments"])
-                arguments.pop("why")
-                tool_evidence.record_tool_result(
-                    collected_evidence, tool_calls_by_id[item["call_id"]]["name"], arguments, json.loads(item["output"])
-                )
+            self.reply(self.status, {"error": {"message": "no", "type": "x"}})
+            return
+
+        # Step 2: Let the built-in rules choose the next tools
+        initial_state = create_initial_state("x", "live", "T-101")
         chosen_tool_calls = built_in_rules.choose_tool_calls(
-            initial_state["tender_and_company_context"], collected_evidence, ""
+            initial_state["tender_and_company_context"], collect_evidence(request_body["input"]), ""
         )
+
+        # Step 3: Make the first answer wrong. The guardrails must send it back
         if chosen_tool_calls[0]["name"] == "submit_answer" and not FakeOpenAI.has_sent_wrong_answer:
             FakeOpenAI.has_sent_wrong_answer = True
             wrong_answer = json.loads(chosen_tool_calls[0]["arguments"]) | {"decision": "no_bid"}
             chosen_tool_calls[0]["arguments"] = json.dumps(wrong_answer)
-        self.reply(
-            200,
-            {
-                "id": "r",
-                "object": "response",
-                "created_at": 0,
-                "model": "m",
-                "status": "completed",
-                "parallel_tool_calls": True,
-                "tool_choice": "required",
-                "tools": [],
-                "output": [
-                    {**tool_call, "id": f"fc_{tool_call['call_id']}", "status": "completed"}
-                    for tool_call in chosen_tool_calls
-                ],
-                "usage": {
-                    "input_tokens": 100,
-                    "output_tokens": 10,
-                    "total_tokens": 110,
-                    "input_tokens_details": {"cached_tokens": 50},
-                    "output_tokens_details": {"reasoning_tokens": 0},
-                },
-            },
-        )
+
+        self.reply(200, create_openai_response(chosen_tool_calls))
 
     def reply(self, status, request_body):
         data = json.dumps(request_body).encode()
@@ -84,11 +55,57 @@ class FakeOpenAI(BaseHTTPRequestHandler):
         """Quiet."""
 
 
+def collect_evidence(conversation: list[dict]) -> dict:
+    """Read the tool results out of the conversation, like a real model does."""
+    evidence = tool_evidence.create_empty_evidence()
+    tool_calls_by_id = {}
+    for item in conversation:
+        if item.get("type") == "function_call":
+            tool_calls_by_id[item["call_id"]] = item
+
+        if item.get("type") == "function_call_output":
+            tool_call = tool_calls_by_id[item["call_id"]]
+            if tool_call["name"] == "submit_answer":
+                continue
+            arguments = json.loads(tool_call["arguments"])
+            arguments.pop("why")
+            tool_evidence.record_tool_result(evidence, tool_call["name"], arguments, json.loads(item["output"]))
+    return evidence
+
+
+def create_openai_response(tool_calls: list[dict]) -> dict:
+    """The JSON that the real OpenAI would send."""
+    output = []
+    for tool_call in tool_calls:
+        output.append({**tool_call, "id": f"fc_{tool_call['call_id']}", "status": "completed"})
+    return {
+        "id": "r",
+        "object": "response",
+        "created_at": 0,
+        "model": "m",
+        "status": "completed",
+        "parallel_tool_calls": True,
+        "tool_choice": "required",
+        "tools": [],
+        "output": output,
+        "usage": {
+            "input_tokens": 100,
+            "output_tokens": 10,
+            "total_tokens": 110,
+            "input_tokens_details": {"cached_tokens": 50},
+            "output_tokens_details": {"reasoning_tokens": 0},
+        },
+    }
+
+
 @pytest.fixture
 def openai(monkeypatch):
+    """Start the fake server, and point the app to it."""
     server = HTTPServer(("127.0.0.1", 0), FakeOpenAI)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    FakeOpenAI.status, FakeOpenAI.received_requests, FakeOpenAI.has_sent_wrong_answer = 200, [], False
+    FakeOpenAI.status = 200
+    FakeOpenAI.received_requests = []
+    FakeOpenAI.has_sent_wrong_answer = False
     monkeypatch.setattr(settings(), "openai_api_key", SecretStr("test"))
     monkeypatch.setattr(settings(), "openai_base_url", f"http://127.0.0.1:{server.server_port}/v1")
     monkeypatch.setattr(settings(), "openai_retries", 0)

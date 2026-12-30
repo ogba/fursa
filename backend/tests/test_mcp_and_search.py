@@ -90,10 +90,9 @@ def test_search_finds_the_right_rule(question, rule):
 def test_the_prediction_makes_sense():
     model = win_model.get_trained_model()
     assert model.number_of_bids == 600 and model.score_on_unseen_bids > 0.7
-    chance_with_few_projects, chance_with_many_projects = (
-        win_model.predict_win_chance("AI", 3e6, project_count, 20, False)["win_chance_pct"] for project_count in (0, 4)
-    )
-    assert chance_with_few_projects < chance_with_many_projects
+    with_no_projects = win_model.predict_win_chance("AI", 3_000_000, 0, 20, False)
+    with_four_projects = win_model.predict_win_chance("AI", 3_000_000, 4, 20, False)
+    assert with_no_projects["win_chance_pct"] < with_four_projects["win_chance_pct"]
 
 
 def test_the_agent_can_only_note_words_that_are_in_the_document():

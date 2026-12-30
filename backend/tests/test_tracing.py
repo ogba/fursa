@@ -26,18 +26,19 @@ class RecordedTrace:
         self.exporter, self.client = exporter, client
 
     def steps(self) -> list[dict]:
+        """Every step in the order of its start. "inside" is the name of the step around it."""
         self.client.flush()
         spans = sorted(self.exporter.get_finished_spans(), key=lambda step: step.start_time)
         names = {step.context.span_id: step.name for step in spans}
-        return [
-            {
-                "name": step.name,
-                "trace": format(step.context.trace_id, "032x"),
-                "inside": names.get(step.parent.span_id) if step.parent else None,
-                **{key.removeprefix("langfuse.observation."): value for key, value in step.attributes.items()},
-            }
-            for step in spans
-        ]
+        recorded_steps = []
+        for step in spans:
+            recorded_step = {"name": step.name, "trace": format(step.context.trace_id, "032x"), "inside": None}
+            if step.parent:
+                recorded_step["inside"] = names.get(step.parent.span_id)
+            for key, value in step.attributes.items():
+                recorded_step[key.removeprefix("langfuse.observation.")] = value
+            recorded_steps.append(recorded_step)
+        return recorded_steps
 
     def named(self, part: str) -> list[dict]:
         return [step for step in self.steps() if part in step["name"]]
@@ -45,6 +46,7 @@ class RecordedTrace:
 
 @pytest.fixture
 def record(monkeypatch):
+    """Langfuse is on, but the steps stay in memory and nothing is sent."""
     exporter = InMemorySpanExporter()
     client = Langfuse(
         public_key="pk-lf-test",
@@ -64,6 +66,7 @@ def record(monkeypatch):
 
 
 def numbers(steps: list[dict]) -> list[int]:
+    """The step numbers at the start of the names: "02 · Tool" gives 2."""
     return [int(step["name"][:2]) for step in steps if step["name"][:2].isdigit()]
 
 
@@ -120,7 +123,8 @@ def test_each_token_is_counted_once(record, openai, analyse):  # noqa: F811
 
 
 def test_a_stopped_evaluation_stays_one_trace(record, analyse, monkeypatch):
-    real_call_tool, called_tool_names = mcp_client.call_tool, []
+    real_call_tool = mcp_client.call_tool
+    called_tool_names = []
 
     def fails_once(name, arguments, tender_id):
         called_tool_names.append(name)
