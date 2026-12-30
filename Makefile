@@ -1,18 +1,18 @@
 .PHONY: setup demo reset-demo test stop
 
-# First time: build, prepare the data and start
+# First time: build everything and start it
 setup:
 	@test -f .env || cp .env.example .env
 	docker compose build app
-	docker compose run --rm app python -m app.setup
 	@$(MAKE) --no-print-directory demo
 
-# Start the app. It also picks up changes in .env
+# Start everything. It also picks up changes in .env
 demo:
-	docker compose up -d --wait app
-	@echo "Open http://localhost:$$(docker compose port app 8000 | cut -d: -f2)"
+	docker compose up -d --wait
+	@echo "The app:  http://localhost:$$(docker compose port app 8000 | cut -d: -f2)"
+	@docker compose port langfuse 3000 2>/dev/null | cut -d: -f2 | sed 's|^|Langfuse: http://localhost:|'
 
-# Put the demo back to its starting point
+# Delete all runs and start fresh
 reset-demo:
 	docker compose run --rm app python -m app.setup --reset
 

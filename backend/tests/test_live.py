@@ -1,42 +1,43 @@
-"""The OpenAI path, against a small fake server. It checks what we send and how we handle errors.
-It does not prove that the real service answers well. Only a real key can show that."""
+"""The path with an AI model, against a small fake OpenAI server. No key and no cost."""
 
 import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
-from typing import ClassVar
 
 import pytest
+from pydantic import SecretStr
 
-from app import brains, offline, runs, setup
-from app.company import Changes
+from app import brains, events, offline
 from app.config import settings
-from app.db import Assessment, session
+from app.db import Run, session
 
 
-class Fake(BaseHTTPRequestHandler):
-    requests: ClassVar[list] = []
-    status = 200
-    case: ClassVar[dict] = {}
+class FakeOpenAI(BaseHTTPRequestHandler):
+    """Thinks with our written rules, but speaks like OpenAI. Its first answer is wrong on purpose."""
+    status, asked, lied = 200, [], False
 
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        Fake.requests.append(body)
-        if Fake.status != 200:
-            return self.reply(Fake.status, {"error": {"message": "no", "type": "x", "code": "x"}})
-        # Rebuild the log from the conversation, then let the offline rules play the model.
-        outputs = {i["call_id"]: json.loads(i["output"]) for i in body["input"] if i.get("type") == "function_call_output"}
-        log = [{"tool": i["name"], "args": json.loads(i["arguments"]), "result": outputs[i["call_id"]]}
-               for i in body["input"] if i.get("type") == "function_call" and "error" not in outputs[i["call_id"]]]
-        calls = offline.next_step(Fake.case, log, "")["items"]
-        reasoning = {"type": "reasoning", "id": f"rs_{len(log)}", "summary": [], "encrypted_content": "secret"}
-        output = [reasoning] + [c | {"id": f"fc_{c['call_id']}", "status": "completed"} for c in calls]
-        self.reply(200, {
-            "id": "resp_1", "object": "response", "created_at": 1, "model": body["model"], "status": "completed", "output": output,
-            "parallel_tool_calls": True, "tool_choice": "required", "tools": [],
-            "usage": {"input_tokens": 100, "input_tokens_details": {"cached_tokens": 40}, "output_tokens": 20,
-                      "output_tokens_details": {"reasoning_tokens": 5}, "total_tokens": 120},
-        })
+        FakeOpenAI.asked.append(body)
+        if self.status != 200:
+            return self.reply(self.status, {"error": {"message": "no", "type": "x"}})
+        from app import agent, store
+        book, state = agent.notebook.new(), agent.start_state("x", "live", "T-101")
+        calls = {i["call_id"]: i for i in body["input"] if i.get("type") == "function_call"}
+        for item in body["input"]:
+            if item.get("type") == "function_call_output" and calls[item["call_id"]]["name"] != "submit_answer":
+                args = json.loads(calls[item["call_id"]]["arguments"])
+                args.pop("why")
+                agent.notebook.write(book, calls[item["call_id"]]["name"], args, json.loads(item["output"]))
+        out = offline.next_step(state["case"], book, "")
+        if out[0]["name"] == "submit_answer" and not FakeOpenAI.lied:
+            FakeOpenAI.lied = True
+            wrong = json.loads(out[0]["arguments"]) | {"decision": "no_bid"}
+            out[0]["arguments"] = json.dumps(wrong)
+        assert store
+        self.reply(200, {"id": "r", "object": "response", "created_at": 0, "model": "m", "status": "completed", "parallel_tool_calls": True, "tool_choice": "required", "tools": [],
+                         "output": [{**c, "id": f"fc_{c['call_id']}", "status": "completed"} for c in out],
+                         "usage": {"input_tokens": 100, "output_tokens": 10, "total_tokens": 110, "input_tokens_details": {"cached_tokens": 50}, "output_tokens_details": {"reasoning_tokens": 0}}})
 
     def reply(self, status, body):
         data = json.dumps(body).encode()
@@ -47,50 +48,37 @@ class Fake(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def log_message(self, *_):
-        pass
+        """Quiet."""
 
 
 @pytest.fixture
-def fake(monkeypatch):
-    server = HTTPServer(("127.0.0.1", 0), Fake)
+def openai(monkeypatch):
+    server = HTTPServer(("127.0.0.1", 0), FakeOpenAI)
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    FakeOpenAI.status, FakeOpenAI.asked, FakeOpenAI.lied = 200, [], False
+    monkeypatch.setattr(settings(), "openai_api_key", SecretStr("test"))
     monkeypatch.setattr(settings(), "openai_base_url", f"http://127.0.0.1:{server.server_port}/v1")
+    monkeypatch.setattr(settings(), "openai_retries", 0)
     brains.client.cache_clear()
-    Fake.requests, Fake.status = [], 200
-    yield Fake
+    yield FakeOpenAI
     server.shutdown()
     brains.client.cache_clear()
 
 
-def live_run(fake) -> Assessment:
-    ref = next(s["ref"] for s in setup.scenarios() if s["id"] == "partner")
-    run_id = runs.create(ref, Changes(), "live")
+def test_a_wrong_answer_goes_back_to_the_model(openai, analyse):
+    run_id = analyse("T-101", "live")
     with session() as s:
-        fake.case = s.get(Assessment, run_id).case
-    runs.begin(run_id, wait=True)
+        run = s.get(Run, run_id)
+    assert (run.status, run.result["decision"]) == ("waiting", "bid"), run.error
+    assert "returned" in [e["kind"] for e in events.after(run_id)]
+    assert run.usage["input"] == 100 * len(openai.asked)
+    assert openai.asked[0]["store"] is False
+
+
+@pytest.mark.parametrize("status, message", [(401, "API key"), (404, "can't use the model"), (429, "credit"), (500, "error (500)")])
+def test_openai_errors_become_clear_sentences(openai, analyse, status, message):
+    openai.status = status
+    run_id = analyse("T-101", "live")
     with session() as s:
-        return s.get(Assessment, run_id)
-
-
-def test_live_run_sends_the_right_things(fake):
-    done = live_run(fake)
-    assert done.status == "draft", done.error
-    assert done.result["decision"] == "bid_with_partner"
-    assert done.usage["calls"] == len(fake.requests)
-    assert done.usage["input"] == 100 * len(fake.requests)
-    first, last = fake.requests[0], fake.requests[-1]
-    assert first["store"] is False
-    assert "{max_price" not in first["instructions"]
-    for tool in first["tools"]:
-        assert tool["strict"] is True
-        assert set(tool["parameters"]["required"]) == set(tool["parameters"]["properties"])
-        assert tool["parameters"]["additionalProperties"] is False
-    assert any(i.get("encrypted_content") == "secret" for i in last["input"])  # its reasoning goes back to it
-
-
-@pytest.mark.parametrize(("status", "words"), [(401, "API key"), (404, "model"), (429, "limit or credit"), (500, "500")])
-def test_errors_are_clear_and_the_run_is_kept(fake, status, words):
-    fake.status = status
-    done = live_run(fake)
-    assert done.status == "failed"
-    assert words in done.error
+        run = s.get(Run, run_id)
+    assert run.status == "stopped" and message in run.error

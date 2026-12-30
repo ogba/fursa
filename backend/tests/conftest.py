@@ -1,35 +1,40 @@
-"""Tests use their own database, so they never touch the demo data."""
+"""The tests use their own database and search index, so they never touch your demo."""
 
 import os
 
-import psycopg
+server = os.environ.get("DATABASE_URL", "postgresql://fursa:fursa@localhost:5433/x").rsplit("/", 1)[0]
+os.environ |= {"DATABASE_URL": f"{server}/fursa_test", "QDRANT_COLLECTION": "mock_rules_test", "AGENT_STEP_SECONDS": "0",
+               "OPENAI_API_KEY": "", "LANGFUSE_PUBLIC_KEY": "", "LANGFUSE_SECRET_KEY": ""}
+
 import pytest
 
-MAIN = os.environ.get("DATABASE_URL", "postgresql://fursa:fursa@localhost:5433/fursa")
-NAME = f"fursa_test_{os.getpid()}"
-os.environ["DATABASE_URL"] = MAIN.rsplit("/", 1)[0] + f"/{NAME}"
-os.environ["OPENAI_API_KEY"] = "test-key"
-os.environ["OPENAI_RETRIES"] = "0"
+from app import brains, mcp_client, mcp_server, rag, runs, setup
+from app.config import Settings, settings
 
-with psycopg.connect(MAIN, autocommit=True) as db:
-    db.execute(f"CREATE DATABASE {NAME}")
-
-
-def pytest_unconfigure():
-    with psycopg.connect(MAIN, autocommit=True) as db:
-        db.execute(f"DROP DATABASE IF EXISTS {NAME} WITH (FORCE)")
+Settings.model_config["env_file"] = None
+settings.cache_clear()
 
 
 @pytest.fixture(scope="session", autouse=True)
 def ready():
-    from app import setup
-    setup.main()
+    setup.create_database()
+    rag.build_index()
 
 
-@pytest.fixture(scope="session")
-def api():
-    from fastapi.testclient import TestClient
+@pytest.fixture(autouse=True)
+def fresh(monkeypatch):
+    """Every test starts with fresh data. The MCP server runs in memory: the same protocol, without a network."""
+    monkeypatch.setattr(mcp_client, "address", lambda: mcp_server.server)
+    mcp_client.tools.cache_clear()
+    brains.specs.cache_clear()
+    setup.reset()
 
-    from app.main import app
-    with TestClient(app) as client:
-        yield client
+
+@pytest.fixture
+def analyse():
+    """Run the agent on one tender and wait for the end."""
+    def go(tender_id: str, mode: str = "offline") -> str:
+        run_id = runs.create(tender_id, mode)
+        runs.begin(run_id, wait=True)
+        return run_id
+    return go

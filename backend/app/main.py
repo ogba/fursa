@@ -1,322 +1,185 @@
 """The web server: the API for the screens, and the screens themselves."""
 
 import asyncio
-import io
 import json
 import logging
-import threading
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
 
-import openai
-from fastapi import Depends, FastAPI, Header, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, StreamingResponse
+from fastapi import FastAPI, Header, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, ValidationError
-from pypdf import PdfReader
-from pypdf.errors import PdfReadError
-from sqlalchemy import delete, func, or_, select, text
+from pydantic import BaseModel, Field
+from sqlalchemy import select, text
 
-from . import brains, cases, company, events, ml, numbers, rag, report, runs, setup
+from . import events, mcp_client, predict, rag, runs, setup, store, tracing
 from .config import settings
-from .db import Assessment, CompanyRecord, Recording, Tender, TenderDocument, session
+from .db import Run, session
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
-MAX_UPLOAD = 5_000_000
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    cut_off = runs.mark_interrupted()
-    if cut_off:
-        logging.getLogger("fursa").warning("%s assessments were cut off by a restart", cut_off)
-    threading.Thread(target=lambda: rag.search("الضمان", "2019"), daemon=True).start()  # load the search model early
+    setup.main()
+    runs.mark_stopped()
     yield
 
 
 app = FastAPI(title="Fursa", lifespan=lifespan)
 
 
-# The screens send the chosen role with every request. This keeps the two jobs apart
-# in a demo. It is not a login: a real deployment sits behind the company's own sign-in.
-def only(role: str):
-    def check(x_role: Annotated[str, Header()] = "analyst") -> None:
-        if x_role != role:
-            raise HTTPException(403, f"Switch to the {role} view to do this.")
-    return Depends(check)
+@app.exception_handler(mcp_client.ServerDown)
+def tools_are_down(_: Request, error: mcp_client.ServerDown) -> JSONResponse:
+    return JSONResponse({"detail": str(error)}, 503)
 
 
 # ---- Tenders ------------------------------------------------------------------
 
-NO_ENGLISH = {"title_en": None, "agency_en": None}
-SORTS = {"newest": Tender.published.desc(), "oldest": Tender.published, "match": Tender.ml_fit.desc()}
+def short(run: Run) -> dict:
+    return {"id": run.id, "tender_id": run.tender_id, "number": run.number, "status": run.status, "mode": run.mode, "created_at": run.created_at.isoformat(),
+            "seconds": run.seconds, "decision": (run.result or {}).get("decision")}
 
 
-def tender_row(t: Tender) -> dict:
-    return {
-        **setup.english().get(t.ref, NO_ENGLISH), "ref": t.ref, "title": t.title, "agency": t.agency, "activity": t.activity, "type": t.type, "sector": t.sector,
-        "published": t.published.isoformat(), "fit": t.ml_fit, "predicted": t.ml_sectors, "law": rag.regime_for(t.published),
-    }
+def all_runs() -> list[dict]:
+    with session() as s:
+        return [short(r) for r in s.scalars(select(Run).order_by(Run.created_at.desc()))]
 
 
 @app.get("/api/tenders")
-def list_tenders(
-    q: str = "", sector: str = "", match: bool = False, hidden: bool = False, documents: bool = False, evaluated: bool = False,
-    sort: Literal["newest", "oldest", "match"] = "newest", page: int = 1,
-) -> dict:
-    """match: fits our company. hidden: fits us, but the agency filed it under another sector.
-    documents: we have its requirements. evaluated: someone here has already analysed it."""
-    ours = company.load()["profile"]["sectors"]
-    query = select(Tender)
-    for word in q.split()[:6]:
-        query = query.where(or_(Tender.title.icontains(word, autoescape=True), Tender.agency.icontains(word, autoescape=True), Tender.ref == word))
-    if sector:
-        query = query.where(Tender.sector == sector)
-    if match or hidden:
-        query = query.where(Tender.ml_fit >= settings().good_fit)
-    if hidden:
-        query = query.where(Tender.sector.not_in(ours))
-    if documents:
-        query = query.where(Tender.ref.in_(select(TenderDocument.tender_ref)))
-    if evaluated:
-        query = query.where(Tender.ref.in_(select(Assessment.tender_ref)))
-    with session() as s:
-        total = s.scalar(select(func.count()).select_from(query.subquery()))
-        rows = s.scalars(query.order_by(SORTS[sort], Tender.ref).limit(20).offset(max(page - 1, 0) * 20)).all()
-        sectors = s.scalars(select(Tender.sector).distinct().order_by(Tender.sector)).all()
-        refs = [t.ref for t in rows]
-        with_documents = set(s.scalars(select(TenderDocument.tender_ref).where(TenderDocument.tender_ref.in_(refs))))
-        latest = newest_real(s.scalars(select(Assessment).where(Assessment.tender_ref.in_(refs))), "ref")
-    return {"total": total, "sectors": sectors, "tenders": [
-        {**tender_row(t), "has_documents": t.ref in with_documents, "latest": latest.get(t.ref)} for t in rows
-    ]}
+def list_tenders() -> list[dict]:
+    found = all_runs()
+    return [{k: v for k, v in t.items() if k != "document"} | {"runs": [r for r in found if r["tender_id"] == t["id"]]} for t in store.tenders()]
 
 
-@app.get("/api/tenders/{ref}")
-def get_tender(ref: str) -> dict:
-    case = cases.build(ref, company.Changes())
-    with session() as s:
-        tender = s.get(Tender, ref)
-        runs_here = s.scalars(select(Assessment).where(Assessment.tender_ref == ref).order_by(Assessment.version.desc())).all()
-    return {**tender_row(tender), "documents": case["documents"], "requirements": case["requirements"], "assessments": [run_row(r) for r in runs_here]}
+@app.get("/api/tenders/{tender_id}")
+def get_tender(tender_id: str) -> dict:
+    try:
+        tender = store.tender(tender_id)
+    except ValueError as error:
+        raise HTTPException(404, "I can't find that tender.") from error
+    return tender | {"requirements": store.requirements(tender), "runs": [r for r in all_runs() if r["tender_id"] == tender_id]}
 
 
-def read_upload(file: UploadFile) -> str:
-    data = file.file.read(MAX_UPLOAD + 1)
-    if len(data) > MAX_UPLOAD:
-        raise HTTPException(413, "The file is larger than 5 MB.")
-    if data.startswith(b"%PDF"):
-        try:
-            words = "\n".join(page.extract_text() for page in PdfReader(io.BytesIO(data)).pages[:60])
-        except (PdfReadError, ValueError, KeyError) as error:
-            raise HTTPException(422, "I can't open this PDF.") from error
-    elif (file.filename or "").lower().endswith(".pdf"):
-        raise HTTPException(422, "I can't open this PDF.")
-    else:
-        try:
-            words = data.decode("utf-8")
-        except UnicodeDecodeError as error:
-            raise HTTPException(415, "Please upload a PDF or a plain text file.") from error
-    if len(words.strip()) < 5:
-        raise HTTPException(422, "I found no text in this file. A scanned PDF needs text recognition first.")
-    return words.replace("\x00", "")[:40_000]
+@app.post("/api/tenders")
+def add_tender(file: UploadFile) -> dict:
+    """Analyse your own document instead of one from the list."""
+    if (file.size or 0) > settings().max_file_mb * 1_000_000:
+        raise HTTPException(413, "This file is too big.")
+    try:
+        return {"id": store.add_tender(store.read_file(file.filename or "", file.file.read()))}
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
 
 
-@app.post("/api/tenders/{ref}/documents", dependencies=[only("analyst")])
-def add_document(ref: str, file: UploadFile) -> dict:
-    words = read_upload(file)
-    taken = [int(r["id"][1:]) for r in cases.build(ref, company.Changes())["requirements"]]
-    with session() as s:
-        s.add(TenderDocument(tender_ref=ref, source="uploaded", title=(file.filename or "Document")[:200],
-                             text=cases.number_lines(words, max(taken, default=0) + 1)))
-    return get_tender(ref)
+@app.get("/api/example-file")
+def example_file() -> FileResponse:
+    return FileResponse(settings().data_dir / "example-tender.txt", filename="example-tender.txt")
 
 
-# ---- Assessments --------------------------------------------------------------
+# ---- Runs ---------------------------------------------------------------------
 
-class NewAssessment(BaseModel):
-    ref: str
-    changes: company.Changes = Field(default_factory=company.Changes)
+class NewRun(BaseModel):
+    tender_id: str
     mode: Literal["live", "offline"]
-    scenario: str | None = None
 
 
 class Decision(BaseModel):
-    action: Literal["approve", "reject", "investigate"]
+    action: Literal["approve", "reject", "look_again"]
     note: str = Field(default="", max_length=1000)
 
 
-def run_row(r: Assessment) -> dict:
-    result = r.result or {}
-    return {
-        **setup.english().get(r.tender_ref, NO_ENGLISH), "id": r.id, "ref": r.tender_ref, "title": r.case["tender"]["title"], "agency": r.case["tender"]["agency"], "scenario": r.scenario,
-        "version": r.version, "status": r.status, "mode": r.mode, "sample": r.sample, "created_at": r.created_at.isoformat(),
-        "decision": result.get("decision"), "headline": result.get("headline"), "changed": numbers.is_test(r), "changes": r.changes,
-    }
-
-
-def newest_real(found, key: str) -> dict[str, dict]:
-    """The newest version for each key. A what-if test only counts when there is nothing else."""
-    rows = sorted(map(run_row, found), key=lambda row: (not row["changed"], row["version"]))
-    return {row[key]: row for row in rows}
-
-
-def find_run(run_id: str) -> Assessment:
+def find(run_id: str) -> Run:
     with session() as s:
-        run = s.get(Assessment, run_id)
+        run = s.get(Run, run_id)
     if not run:
-        raise HTTPException(404, "I can't find that assessment.")
+        raise HTTPException(404, "I can't find that run.")
     return run
 
 
-@app.post("/api/assessments", dependencies=[only("analyst")])
-def start(body: NewAssessment) -> dict:
-    if body.scenario and body.ref != next((x["ref"] for x in setup.scenarios() if x["id"] == body.scenario), None):
-        raise HTTPException(422, "That scenario uses another tender.")
-    run_id = runs.create(body.ref, body.changes, body.mode, body.scenario)
+@app.get("/api/runs")
+def list_runs() -> list[dict]:
+    titles = {t["id"]: {k: t[k] for k in ("title", "title_ar", "agency", "agency_ar")} for t in store.tenders()}
+    return [r | titles[r["tender_id"]] for r in all_runs()]
+
+
+@app.post("/api/runs")
+def start(body: NewRun) -> dict:
+    run_id = runs.create(body.tender_id, body.mode)
     runs.begin(run_id)
     return {"id": run_id}
 
 
-@app.get("/api/assessments")
-def list_runs(status: str = "") -> list[dict]:
-    query = select(Assessment).order_by(Assessment.created_at.desc()).limit(200)
-    if status:
-        query = query.where(Assessment.status == status)
-    with session() as s:
-        return [run_row(r) for r in s.scalars(query)]
-
-
-@app.get("/api/assessments/{run_id}")
+@app.get("/api/runs/{run_id}")
 def get_run(run_id: str) -> dict:
-    run = find_run(run_id)
-    with session() as s:
-        versions = s.scalars(select(Assessment).where(Assessment.tender_ref == run.tender_ref).order_by(Assessment.version)).all()
-    return {
-        **run_row(run), "result": run.result, "usage": run.usage, "cost": numbers.cost(run.usage), "seconds": run.seconds, "error": run.error,
-        "decisions": run.decisions, "changes": run.changes, "requirements": run.case["requirements"], "documents": run.case["documents"],
-        "law": run.case["regime"], "published": run.case["tender"]["published"], "policy": run.case["company"]["finance"],
-        "certifications": run.case["company"]["certifications"], "partner_names": {p["id"]: p["name"] for p in run.case["company"]["partners"]}, "articles": articles_for(run.result), "versions": [run_row(v) for v in versions],
-    }
+    run = find(run_id)
+    before = next((r for r in all_runs() if r["tender_id"] == run.tender_id and r["number"] < run.number and r["decision"]), None)
+    return short(run) | {"previous": before, "result": run.result, "usage": run.usage, "error": run.error, "decisions": run.decisions, "trace": tracing.link(run_id)}
 
 
-def articles_for(result: dict | None) -> dict:
-    ids = [c["article_id"] for c in result["citations"]] if result else []
-    return {i: rag.articles()[i] for i in ids}
-
-
-@app.get("/api/assessments/{run_id}/events")
+@app.get("/api/runs/{run_id}/events")
 async def stream(run_id: str, request: Request, last_event_id: Annotated[int, Header()] = 0) -> StreamingResponse:
-    """Server-sent events. A browser that reconnects sends the last id it saw and misses nothing."""
-    await asyncio.to_thread(find_run, run_id)
+    """Live updates. A browser that reconnects sends the last id it saw and misses nothing."""
+    await asyncio.to_thread(find, run_id)
 
     async def feed():
         last = last_event_id
         while not await request.is_disconnected():
-            status = (await asyncio.to_thread(find_run, run_id)).status  # read before the events, so none are missed
+            status = (await asyncio.to_thread(find, run_id)).status  # read before the events, so none are missed
             for event in await asyncio.to_thread(events.after, run_id, last):
                 last = event["id"]
                 yield f"id: {last}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
             if status != "running":
                 yield f"event: done\ndata: {status}\n\n"
                 return
-            await asyncio.sleep(0.4)
+            await asyncio.sleep(0.25)
 
     return StreamingResponse(feed(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 
-@app.post("/api/assessments/{run_id}/submit", dependencies=[only("analyst")])
-def submit(run_id: str) -> dict:
-    runs.submit(run_id)
-    return get_run(run_id)
-
-
-@app.post("/api/assessments/{run_id}/continue", dependencies=[only("analyst")])
+@app.post("/api/runs/{run_id}/continue")
 def resume(run_id: str) -> dict:
     runs.resume(run_id)
     return get_run(run_id)
 
 
-@app.post("/api/assessments/{run_id}/decide", dependencies=[only("manager")])
+@app.post("/api/runs/{run_id}/decide")
 def decide(run_id: str, body: Decision) -> dict:
     if body.action != "approve" and not body.note.strip():
-        raise HTTPException(422, "Please add a short note, so the team knows why.")
+        raise HTTPException(422, "Please write a short note first.")
     runs.decide(run_id, body.action, body.note.strip())
     return get_run(run_id)
 
 
-@app.get("/api/compare")
-def compare(old: str, new: str) -> list[dict]:
-    a, b = find_run(old), find_run(new)
-    if a.tender_ref != b.tender_ref:
-        raise HTTPException(422, "Choose two versions of the same tender.")
-    return numbers.differences(a, b)
+@app.get("/api/runs/{run_id}/download")
+def download(run_id: str) -> JSONResponse:
+    """Everything about one run in one file: the tender, the answer, the decisions and every step."""
+    run = get_run(run_id)
+    everything = {"note": "All data in this file is mock data.", "tender": store.tender(run["tender_id"]), "run": run, "steps": events.after(run_id)}
+    return JSONResponse(everything, headers={"Content-Disposition": f'attachment; filename="fursa-{run["tender_id"]}-run-{run["number"]}.json"'})
 
 
-@app.get("/api/assessments/{run_id}/report", response_class=HTMLResponse)
-def get_report(run_id: str) -> str:
-    run = find_run(run_id)
-    if not run.result:
-        raise HTTPException(409, "There is no recommendation yet.")
-    return report.page(run, articles_for(run.result))
+# ---- Our company ----------------------------------------------------------------
 
+class Available(BaseModel):
+    available: bool
 
-# ---- Company ------------------------------------------------------------------
 
 @app.get("/api/company")
 def get_company() -> dict:
-    return company.load()
+    return store.company()
 
 
-@app.put("/api/company/{kind}/{record_id}", dependencies=[only("analyst")])
-def save_company(kind: company.Kind, record_id: str, body: dict) -> dict:
-    if kind not in company.SINGLE and body.get("id") != record_id:
-        raise HTTPException(422, "The id does not match.")
-    if kind == "profile":  # tenders were scored for these sectors, so they change in company.json, not here
-        body["sectors"] = company.load()["profile"]["sectors"]
+@app.put("/api/company/{kind}/{record_id}")
+def set_available(kind: Literal["employees", "partners"], record_id: str, body: Available) -> dict:
     try:
-        saved = company.save(kind, record_id if kind not in company.SINGLE else kind, body)
-    except ValidationError as error:
-        first = error.errors()[0]
-        raise HTTPException(422, f"{' '.join(map(str, first['loc']))}: {first['msg']}") from error
-    runs.note("Business Analyst", f"Changed company data: {saved.get('name', kind)}.")
-    return saved
+        return store.set_available(kind, record_id, body.available)
+    except ValueError as error:
+        raise HTTPException(404, str(error)) from error
 
 
-@app.delete("/api/company/{kind}/{record_id}", dependencies=[only("analyst")])
-def delete_company(kind: company.Kind, record_id: str) -> dict:
-    if kind in company.SINGLE:
-        raise HTTPException(422, "This can be changed but not deleted.")
-    with session() as s:
-        s.execute(delete(CompanyRecord).where(CompanyRecord.kind == kind, CompanyRecord.id == record_id))
-    return {"ok": True}
-
-
-# ---- Demo ---------------------------------------------------------------------
-
-@app.get("/api/scenarios")
-def list_scenarios() -> list[dict]:
-    with session() as s:
-        recordings = {r.scenario: {"mode": r.mode, "recorded_at": r.recorded_at.isoformat()} for r in s.scalars(select(Recording))}
-        latest = newest_real(s.scalars(select(Assessment).where(Assessment.scenario.is_not(None))), "scenario")
-    return [{**x, "document": bool(x["document"]), "recording": recordings.get(x["id"]), "latest": latest.get(x["id"])} for x in setup.scenarios()]
-
-
-@app.get("/api/scenarios/{scenario}/recording")
-def get_recording(scenario: str) -> dict:
-    with session() as s:
-        found = s.get(Recording, scenario)
-    if not found:
-        raise HTTPException(404, "This scenario has not been recorded yet. Run it once first.")
-    data = {k: v for k, v in found.data.items() if k != "case"}
-    return {**data, **setup.english().get(data["ref"], NO_ENGLISH), "requirements": found.data["case"]["requirements"], "documents": found.data["case"]["documents"],
-            "law": found.data["case"]["regime"], "published": found.data["case"]["tender"]["published"], "agency": found.data["case"]["tender"]["agency"],
-            "articles": articles_for(data["result"]),
-            "title": found.data["case"]["tender"]["title"], "mode": found.mode, "recorded_at": found.recorded_at.isoformat()}
-
-
-@app.post("/api/demo/reset")
-def reset_demo() -> dict:
+@app.post("/api/reset")
+def reset() -> dict:
     try:
         setup.reset()
     except RuntimeError as error:
@@ -324,21 +187,18 @@ def reset_demo() -> dict:
     return {"ok": True}
 
 
-# ---- Numbers and health -------------------------------------------------------
-
-@app.get("/api/dashboard")
-def dashboard() -> dict:
-    return numbers.dashboard()
-
-
-@app.get("/api/monitoring")
-def monitoring() -> dict:
-    return numbers.monitoring()
-
+# ---- How it works -------------------------------------------------------------
 
 @app.get("/api/settings")
 def public_settings() -> dict:
-    return {"live_ready": settings().live_ready, "model": settings().openai_model, "good_fit": settings().good_fit}
+    s = settings()
+    return {"live_ready": s.live_ready, "model": s.openai_model, "langfuse": s.langfuse_public_url if tracing.client() else None}
+
+
+@app.get("/api/tools")
+def list_tools() -> list[dict]:
+    """Asked from the MCP server itself, so this list is always true."""
+    return [{"name": t["name"], "description": t["description"]} for t in mcp_client.tools()]
 
 
 @app.get("/api/live")
@@ -347,8 +207,7 @@ def alive() -> dict:
 
 
 @app.get("/api/health")
-def health(ask_openai: bool = False) -> dict:
-    """Add ?ask_openai=true to also ask OpenAI if the key works. That costs nothing."""
+def health() -> JSONResponse:
     def works(check) -> str:
         try:
             return "ok" if check() else "not ready"
@@ -359,18 +218,10 @@ def health(ask_openai: bool = False) -> dict:
         with session() as s:
             return s.execute(text("select 1")).scalar() == 1
 
-    parts = {"database": works(database), "law search": works(rag.count), "model": works(ml.model_path().exists)}
+    parts = {"database": works(database), "rule search": works(rag.ready), "MCP server": works(mcp_client.tools), "prediction model": works(predict.model)}
     ready = all(v == "ok" for v in parts.values())
-    parts["openai"] = "no key" if not settings().live_ready else "key set"
-    if settings().live_ready and ask_openai:
-        try:
-            brains.client().with_options(timeout=8, max_retries=0).models.retrieve(settings().openai_model)
-            parts["openai"] = "ok"
-        except openai.OpenAIError as error:
-            parts["openai"] = f"problem: {type(error).__name__}"
-    if not ready:
-        raise HTTPException(503, parts)
-    return parts
+    parts |= {"OpenAI": "key set" if settings().live_ready else "no key", "Langfuse": works(tracing.client().auth_check) if tracing.client() else "off"}
+    return JSONResponse(parts, 200 if ready else 503)
 
 
 if settings().frontend_dir.exists():
