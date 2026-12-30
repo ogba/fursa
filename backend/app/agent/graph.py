@@ -37,7 +37,7 @@ from ..config import settings
 from ..database import company_store, event_store, run_store, tender_store
 from ..mcp import client as mcp_client
 from ..rag import rulebook
-from ..tracing import privacy, recorder, trace_content
+from ..tracing import steps
 from . import guardrails, notebook
 from .answer import SUBMIT_ANSWER, Answer
 from .errors import AgentStopped
@@ -55,8 +55,7 @@ def think(state: AgentState) -> Command[Literal["use_tools", "check"]]:
     _show_on_screen(state, "think")
 
     # Step 1: Ask the AI model (or the built-in rules) what to do next
-    step_number = event_store.next_step_number(state["run_id"])
-    next_step = choose_next_step(state, step_number)
+    next_step = choose_next_step(state)
     run_store.add_usage(state["run_id"], next_step["usage"])
 
     # Step 2: Read which tools it chose
@@ -101,12 +100,9 @@ def _run_tool_call(state: AgentState, tool_call: dict, new_notebook: dict) -> di
 
     # Step 2: Show the call on the screen
     event_store.add_event(run_id, "tool_call", call=call_id, tool=tool, why=why, args=arguments)
-    title = f"{event_store.next_step_number(run_id)} · Tool · {tool}"
-    if arguments.get("requirement_id"):
-        title += f" ({arguments['requirement_id']})"
 
     # Step 3: Call the tool through MCP, and write the result in the notebook
-    with recorder.record_step(title, "tool", arguments, metadata={"why": why, "call_id": call_id}) as step:
+    with steps.open_tool_call(run_id, call_id, tool, why, arguments) as step:
         try:
             _refuse_unknown_tool(tool)
             result = mcp_client.call_tool(tool, arguments, state["case"]["tender_id"])
@@ -116,7 +112,7 @@ def _run_tool_call(state: AgentState, tool_call: dict, new_notebook: dict) -> di
             # A wrong input is not the end. The agent reads the message and tries again
             result = {"error": str(error)}
             succeeded = False
-            step.update(level="WARNING", status_message=privacy.clean_text(str(error)))
+            steps.add_warning(step, str(error))
         step.update(output=result)
     seconds = round(time.monotonic() - started_at, 2)
 
@@ -155,36 +151,21 @@ def check(state: AgentState) -> Command[Literal["think", "you_decide"]]:
 
     # Step 2: Check it
     requirements = tender_store.get_requirements(tender_store.get_tender(state["case"]["tender_id"]))
-    answer, problems = _run_guardrails(state, requirements, submitted)
+    problems = _find_problems(state, requirements, submitted)
+    steps.record_guardrails(state, requirements, submitted, problems)
 
     # Step 3: Send it back, or accept it
     if problems:
         return _send_answer_back(state, tool_call, problems)
-    return _accept_answer(state, tool_call, requirements, answer)
+    return _accept_answer(state, tool_call, requirements, Answer.model_validate(submitted))
 
 
-def _run_guardrails(state: AgentState, requirements: list[dict], submitted: dict) -> tuple[Answer | None, list[str]]:
-    """Returns the answer and its problems. No problems means: the answer is good."""
-    attempt = state["returns"] + 1
-    title = f"{event_store.next_step_number(state['run_id'])} · Guardrail · attempt {attempt}"
-    shown_input = recorder.prepare(trace_content.answer_and_evidence, requirements, state["book"], submitted)
-    metadata = {"what_is_checked": guardrails.WHAT_IS_CHECKED}
-
-    with recorder.record_step(title, "guardrail", shown_input, metadata=metadata) as step:
-        answer = None
-        try:
-            answer = Answer.model_validate(submitted)  # first the shape: are all fields there?
-            problems = guardrails.find_problems(requirements, state["book"], answer)  # then the content
-        except ValidationError as error:
-            problems = guardrails.describe_format_problems(error)
-
-        step.update(output={"passed": not problems, "problems": problems})
-        if problems:
-            first_problem = privacy.clean_text(problems[0])
-            step.update(name=f"{title} · failed ({len(problems)})", level="WARNING", status_message=first_problem)
-        else:
-            step.update(name=f"{title} · passed")
-    return answer, problems
+def _find_problems(state: AgentState, requirements: list[dict], submitted: dict) -> list[str]:
+    try:
+        answer = Answer.model_validate(submitted)  # first the shape: are all fields there?
+    except ValidationError as error:
+        return guardrails.describe_format_problems(error)
+    return guardrails.find_problems(requirements, state["book"], answer)  # then the content
 
 
 def _send_answer_back(state: AgentState, tool_call: dict, problems: list[str]) -> Command:
@@ -203,14 +184,8 @@ def _send_answer_back(state: AgentState, tool_call: dict, problems: list[str]) -
 def _accept_answer(state: AgentState, tool_call: dict, requirements: list[dict], answer: Answer) -> Command:
     result = _create_result(answer, requirements, state["book"])
     event_store.add_event(state["run_id"], "accepted", decision=answer.decision)
+    steps.record_recommendation(state["run_id"], result, state["book"])
 
-    step_number = event_store.next_step_number(state["run_id"])
-    recorder.record_finished_step(
-        f"{step_number} · Final recommendation · {answer.decision.replace('_', ' ').upper()}",
-        "chain",
-        recorder.prepare(trace_content.sources_of_recommendation, result, state["book"]),
-        recorder.prepare(trace_content.recommendation, result),
-    )
     reply = _create_tool_result(tool_call, {"accepted": True})
     return Command(update={"items": state["items"] + [reply], "result": result}, goto="you_decide")
 

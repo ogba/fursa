@@ -11,8 +11,8 @@ import secrets
 import openai
 
 from ..config import settings
-from ..tracing import privacy, recorder
-from .openai_model import count_tokens_once, openai_client
+from ..tracing import privacy, recorder, steps
+from .openai_model import openai_client
 
 FIRST_CHARACTERS = 12_000  # the title and the dates are on the first pages
 
@@ -69,7 +69,7 @@ def read_card(text: str) -> dict:
             response = openai_client().responses.create(**request)
             step.update(
                 output="[hidden]" if is_private else response.output_text,
-                usage_details=count_tokens_once(response.usage),
+                usage_details=steps.count_tokens_once(response.usage),
             )
             return json.loads(response.output_text)
     except (openai.OpenAIError, ValueError) as error:

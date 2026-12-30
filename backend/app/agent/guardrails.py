@@ -17,16 +17,6 @@ from .answer import Answer, RequirementAnswer
 SHORTEST_QUOTE = 12  # characters. A shorter quote proves nothing
 MOST_FORMAT_PROBLEMS = 5
 
-# The checks in words, for the Langfuse record
-WHAT_IS_CHECKED = [
-    "The tender was read and the rulebook was searched.",
-    "Every requirement is answered once, and each answer agrees with the tool results.",
-    "A partner only covers what the tools confirmed.",
-    "Every quote is word for word in a rule that the search found.",
-    "The calculation exists and uses the same partner.",
-    "The decision follows from the requirements, the margin and the ways to deliver.",
-]
-
 
 def find_problems(requirements: list[dict], notebook: dict, answer: Answer) -> list[str]:
     """Every problem of an answer.

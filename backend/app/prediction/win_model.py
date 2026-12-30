@@ -19,7 +19,7 @@ from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from ..config import settings
-from ..tracing import recorder
+from ..tracing import steps
 
 NUMBER_COLUMNS = ["value_millions", "similar_projects", "margin_pct", "partner"]
 
@@ -73,28 +73,10 @@ def predict_win_chance(
     # The model gives two chances: [lost, won]. We take the second one
     chance = float(model.pipeline.predict_proba(pd.DataFrame([facts]))[0, 1])
 
-    _record_prediction(facts, chance, model)
+    steps.record_prediction(facts, chance, model.score, model.number_of_bids)
     return {
         "win_chance_pct": round(chance * 100),
         "similar_projects": similar_projects,
         "learned_from": f"{model.number_of_bids} mock past bids",
         "score_on_unseen_bids": model.score,
     }
-
-
-def _record_prediction(facts: dict, chance: float, model: TrainedModel) -> None:
-    recorder.record_finished_step(
-        recorder.title_with_detail("ML prediction", f"{chance:.0%} chance to win"),
-        "span",
-        facts,
-        {
-            "win_probability": round(chance, 4),
-            "predicted_class": "won" if chance >= 0.5 else "lost",
-            "confidence_in_that_class": round(max(chance, 1 - chance), 4),
-        },
-        metadata={
-            "model": "logistic regression (scikit-learn)",
-            "learned_from": f"{model.number_of_bids} mock past bids, 75% to learn and 25% to test",
-            "roc_auc_on_unseen_bids": model.score,
-        },
-    )

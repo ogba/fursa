@@ -13,16 +13,15 @@ The status of a run:
 
 import logging
 import threading
-from datetime import datetime
 
 from fastapi import HTTPException
 from langgraph.types import Command
 
 from ..config import settings
 from ..database import event_store, run_store, tender_store
-from ..database.tables import Run, current_time
+from ..database.tables import current_time
 from ..mcp.client import McpServerDown
-from ..tracing import recorder, trace_content
+from ..tracing import recorder, steps, trace_content
 from .errors import AgentStopped
 from .graph import get_agent
 from .state import create_start_state
@@ -82,7 +81,7 @@ def decide(run_id: str, action: str, note: str, wait: bool = False) -> None:
     _change_status(run_id, "waiting", STATUS_AFTER_DECISION[action], "This run is not waiting for a decision.")
     run = run_store.add_decision(run_id, action, note)
     event_store.add_event(run_id, "decision", action=action, note=note)
-    _record_decision(run, action, note)
+    steps.record_decision(run, tender_store.get_tender(run.tender_id), action, note)
 
     # The graph waits inside interrupt(). resume= is what interrupt() returns there
     decision = Command(resume={"action": action, "note": note})
@@ -142,22 +141,15 @@ def _run_graph(run_id: str, graph_input, title: str, request: str) -> dict:
     """Run the graph, record it in Langfuse, and return the accepted answer."""
     run = run_store.get_run(run_id)
     tender = tender_store.get_tender(run.tender_id)
-    with recorder.record_run(run_id, tender, run.number, run.mode):
-        shown_input = {
-            "request": request,
-            "tender": recorder.prepare(trace_content.tender_card, tender),
-            "mode": run.mode,
-        }
-        full_title = recorder.title_with_detail(title, tender["title"])
-        with recorder.record_step(full_title, "agent", shown_input, run_id=run_id) as step:
-            is_new_run = isinstance(graph_input, dict)
-            if is_new_run:
-                step_number = event_store.next_step_number(run_id)
-                run_input = recorder.prepare(trace_content.run_input, graph_input, tender)
-                recorder.record_finished_step(f"{step_number} · Input · request and tender", "span", run_input)
-
-            state = get_agent().invoke(graph_input, _thread_config(run_id))
-            step.update(output=recorder.prepare(trace_content.recommendation, state["result"]))
+    with (
+        recorder.record_run(run_id, tender, run.number, run.mode),
+        steps.open_part_of_run(run, tender, title, request) as step,
+    ):
+        is_new_run = isinstance(graph_input, dict)
+        if is_new_run:
+            steps.record_input(run_id, graph_input, tender)
+        state = get_agent().invoke(graph_input, _thread_config(run_id))
+        step.update(output=recorder.prepare(trace_content.recommendation, state["result"]))
     return state["result"]
 
 
@@ -174,21 +166,3 @@ def _change_status(run_id: str, expected: str, new: str, problem: str) -> None:
         return
     run_exists = run_store.get_run(run_id) is not None
     raise HTTPException(409 if run_exists else 404, problem)
-
-
-def _record_decision(run: Run, action: str, note: str) -> None:
-    """Show the decision in Langfuse: what the person saw, what they chose, and how long it took."""
-    answer_times = [event["at"] for event in event_store.list_events(run.id) if event["kind"] == "accepted"]
-    seconds_waited = (current_time() - datetime.fromisoformat(answer_times[-1])).total_seconds()
-
-    with recorder.record_run(run.id, tender_store.get_tender(run.tender_id), run.number, run.mode):
-        step_number = event_store.next_step_number(run.id)
-        title = f"{step_number} · Human decision · {trace_content.DECISION_NAMES[action]}"
-        shown_input = {"the_person_saw": recorder.prepare(trace_content.recommendation, run.result)}
-        with recorder.record_step(title, "span", shown_input, run_id=run.id) as step:
-            step.update(
-                output={"decision": action, "note": note},
-                metadata={"seconds_until_the_decision": round(seconds_waited)},
-            )
-        recorder.save_score(run.id, "your_decision", action, note)
-    recorder.send_now()

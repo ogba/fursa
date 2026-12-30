@@ -19,7 +19,7 @@ The percentages are the "money rules" on the company page. They live in the data
 
 from ..database import company_store, tender_store
 from ..documents import tender_details
-from ..tracing import recorder
+from ..tracing import steps
 
 
 def calculate_cost(
@@ -90,7 +90,9 @@ def calculate_cost(
         "good_enough": round(margin_pct, 6) >= money_rules["min_margin_pct"],
         "lowest_good_price": round(lowest_good_price),
     }
-    _record_calculation(calculation, team, other_costs, partner, delivery_option, money_rules)
+    steps.record_calculation(
+        calculation, _list_assumptions(calculation, other_costs, partner, delivery_option, money_rules)
+    )
     return calculation
 
 
@@ -140,17 +142,12 @@ def _check_contract_value(tender_id: str, contract_value: float) -> None:
             raise ValueError("This contract value is not in the document. Use 0, and I work out our price.")
 
 
-def _record_calculation(
-    calculation: dict,
-    team: list[dict],
-    other_costs: float,
-    partner: dict | None,
-    delivery_option: dict,
-    money_rules: dict,
-) -> None:
-    """Show the calculation in Langfuse: what went in, what came out, and the formulas."""
+def _list_assumptions(
+    calculation: dict, other_costs: float, partner: dict | None, delivery_option: dict, money_rules: dict
+) -> dict:
+    """Everything that went into the calculation, so a person can check it in Langfuse."""
     team_with_costs = []
-    for member in team:
+    for member in calculation["team"]:
         average = round(_average_monthly_cost(member["role"]))
         team_with_costs.append(member | {"average_monthly_cost": average})
 
@@ -165,12 +162,4 @@ def _record_calculation(
     for name, value in money_rules.items():
         if name.endswith("_pct"):
             assumptions[name] = value
-
-    formulas = {
-        "overhead": "overhead % of the team cost",
-        "reserve": "contingency % of team cost + other costs",
-        "partner_and_guarantee": "their % of the contract value",
-        "margin": "(contract value - total cost) / contract value",
-    }
-    title = recorder.title_with_detail(f"Finance · {delivery_option['name']}", f"margin {calculation['margin_pct']}%")
-    recorder.record_finished_step(title, "span", assumptions, calculation, metadata=formulas)
+    return assumptions
