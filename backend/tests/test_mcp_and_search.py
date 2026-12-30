@@ -2,22 +2,36 @@
 
 import pytest
 
-from app.agent import brains
-from app.documents import reader
+from app.agent import tool_definitions
+from app.documents import tender_details
 from app.mcp import client as mcp_client
 from app.mcp import tools
+from app.mcp.tool_inputs import RoleMonths
 from app.prediction import win_model
 from app.rag import rulebook
 
+TOOL_NAMES = [
+    "read_tender",
+    "note_requirements",
+    "search_rules",
+    "check_certificates",
+    "check_team",
+    "check_projects",
+    "find_partner",
+    "calculate_profit",
+    "compare_ways_to_deliver",
+    "predict_win_chance",
+]
+
 
 def test_the_server_offers_every_tool():
-    offered = mcp_client.tools()
-    assert [t["name"] for t in offered] == [t.__name__ for t in tools.ALL]
+    offered = mcp_client.list_tools()
+    assert [t["name"] for t in offered] == TOOL_NAMES
     assert all(t["description"] for t in offered)
 
 
 def test_a_call_goes_through_mcp():
-    found = mcp_client.call("check_certificates", {"requirement_id": "M2", "certificates": ["ISO 27001"]}, "T-101")
+    found = mcp_client.call_tool("check_certificates", {"requirement_id": "M2", "certificates": ["ISO 27001"]}, "T-101")
     assert found["met"] is True
 
 
@@ -42,18 +56,18 @@ def test_a_call_goes_through_mcp():
     ],
 )
 def test_a_wrong_call_gets_a_clear_sentence(name, args, message):
-    with pytest.raises(mcp_client.ToolProblem, match=message):
-        mcp_client.call(name, args, "T-101")
+    with pytest.raises(mcp_client.ToolCallError, match=message):
+        mcp_client.call_tool(name, args, "T-101")
 
 
 def test_a_server_that_is_off_gives_a_clear_message(monkeypatch):
-    monkeypatch.setattr(mcp_client, "address", lambda: "http://localhost:9/mcp")
-    with pytest.raises(mcp_client.ServerDown, match="does not answer"):
-        mcp_client.tools()
+    monkeypatch.setattr(mcp_client, "server_address", lambda: "http://localhost:9/mcp")
+    with pytest.raises(mcp_client.McpServerDown, match="does not answer"):
+        mcp_client.list_tools()
 
 
 def test_the_model_never_chooses_the_tender():
-    for spec in brains.specs():
+    for spec in tool_definitions.get_tool_definitions():
         assert "tender_id" not in spec["parameters"]["properties"]
         assert spec["parameters"]["required"][0] == "why"
 
@@ -68,13 +82,13 @@ def test_the_model_never_chooses_the_tender():
     ],
 )
 def test_search_finds_the_right_rule(question, rule):
-    assert rule in [r["id"] for r in rulebook.search(question)]
+    assert rule in [r["id"] for r in rulebook.search_rulebook(question)]
 
 
 def test_the_prediction_makes_sense():
-    _, score, bids = win_model.model()
-    assert bids == 600 and score > 0.7
-    few, many = (win_model.win_chance("AI", 3e6, n, 20, False)["win_chance_pct"] for n in (0, 4))
+    model = win_model.trained_model()
+    assert model.number_of_bids == 600 and model.score > 0.7
+    few, many = (win_model.predict_win_chance("AI", 3e6, n, 20, False)["win_chance_pct"] for n in (0, 4))
     assert few < many
 
 
@@ -89,7 +103,7 @@ def test_the_agent_can_only_note_words_that_are_in_the_document():
 
 
 def test_our_own_price_when_the_tender_gives_none():
-    team = [tools.RoleMonths(role="Cloud Engineer", people=1, months=3)]
+    team = [RoleMonths(role="Cloud Engineer", people=1, months=3)]
     cost = tools.calculate_profit("T-201", team, 0, 0, "")
     assert cost["our_price"] and cost["margin_pct"] == 20
     with pytest.raises(ValueError, match="not in the document"):
@@ -107,4 +121,8 @@ def test_a_card_keeps_only_what_the_document_says():
         "issued": "2025-01-09",
         "field": "Data",
     }
-    assert reader.confirmed(card, text) == {"title": "Data Platform", "closing": "2026-03-05", "field": "Data"}
+    assert tender_details.keep_confirmed(card, text) == {
+        "title": "Data Platform",
+        "closing": "2026-03-05",
+        "field": "Data",
+    }

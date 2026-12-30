@@ -1,16 +1,21 @@
-"""The agent, as a LangGraph graph with four steps.
+"""The agent as a LangGraph graph. Each box is one function in this file.
 
     think -> use_tools -> think -> ... -> check -> you_decide
       ^                                     |           |
       +------ the answer is wrong ----------+           |
       +------ "look again" -----------------------------+
 
-think       picks the next tools (an AI model, or simple rules)
-use_tools   calls them on the MCP server
-check       compares the answer with what the tools found
-you_decide  waits for a person
+    think       chooses the next tools (the AI model, or the built-in rules)
+    use_tools   calls them on the MCP server
+    check       compares the answer with what the tools found
+    you_decide  waits for a person
 
-PostgreSQL saves the place after every step. If the server stops, the run continues.
+Every function gets the state and returns a Command. A Command says two things:
+    update   the fields of the state that are new
+    goto     the next function
+
+LangGraph saves the state in PostgreSQL after every step. If the server stops, the run continues
+from the last finished step.
 """
 
 import atexit
@@ -18,223 +23,281 @@ import copy
 import json
 import time
 from functools import cache
-from typing import Literal, TypedDict
+from typing import Literal
 
 from langgraph.checkpoint.postgres import PostgresSaver
 from langgraph.graph import END, StateGraph
+from langgraph.graph.state import CompiledStateGraph
 from langgraph.types import Command, interrupt
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from pydantic import ValidationError
 
 from ..config import settings
-from ..database import events, store
+from ..database import company_store, event_store, run_store, tender_store
 from ..mcp import client as mcp_client
 from ..rag import rulebook
-from ..tracing import recorder, story
-from . import notebook
-from .answer import CHECKED, Answer, problems
-from .brains import BrainError, next_step
+from ..tracing import steps
+from . import guardrails, notebook
+from .answer import SUBMIT_ANSWER, Answer
+from .errors import AgentStopped
+from .next_step import choose_next_step
+from .state import AgentState
+
+# ---- Step "think" ----------------------------------------------------------------
 
 
-class State(TypedDict):
-    run_id: str
-    mode: str
-    case: dict  # the tender, and what the built-in rules need to know about us
-    items: list[dict]  # the conversation, in OpenAI's format
-    book: dict  # the notebook: what the tools found
-    turns: int
-    returns: int
-    result: dict | None
-    question: str  # what you asked, until the agent has acted on it
+def think(state: AgentState) -> Command[Literal["use_tools", "check"]]:
+    """Choose the next tools. If the agent hands in its answer, go to the check."""
+    turn_limit = settings().agent_max_turns
+    if state["turns"] >= turn_limit:
+        raise AgentStopped(f"The agent did not finish within {turn_limit} turns, so I stopped it.")
+    _show_on_screen(state, "think")
+
+    # Step 1: Ask the AI model (or the built-in rules) what to do next
+    next_step = choose_next_step(state)
+    run_store.add_usage(state["run_id"], next_step["usage"])
+
+    # Step 2: Read which tools it chose
+    tool_calls = [item for item in next_step["items"] if item.get("type") == "function_call"]
+    if not tool_calls:
+        raise AgentStopped("The model answered without using a tool. Press Continue to try again.")
+
+    # Step 3: Go on. The answer must come alone, because other results could still change it
+    hands_in_answer = len(tool_calls) == 1 and tool_calls[0]["name"] == SUBMIT_ANSWER
+    return Command(
+        update={"items": state["items"] + next_step["items"], "turns": state["turns"] + 1, "question": ""},
+        goto="check" if hands_in_answer else "use_tools",
+    )
 
 
-def start_state(run_id: str, mode: str, tender_id: str) -> State:
-    tender, company = store.tender(tender_id), store.company()
-    free: dict[str, int] = {}
-    for person in company["employees"]:
-        free[person["role"]] = free.get(person["role"], 0) + person["available"]
-    case = {
-        "tender_id": tender_id,
-        "document": tender["document"],
-        "requirements": store.requirements(tender),
-        "free_people": free,
-        "partner_names": {p["id"]: p["name"] for p in company["partners"]},
-        "known_certificates": store.known_certificates(),
+# ---- Step "use_tools" --------------------------------------------------------------
+
+
+def use_tools(state: AgentState) -> Command[Literal["think"]]:
+    """Call every tool that the agent asked for, and add the results to the conversation."""
+    _show_on_screen(state, "use_tools")
+
+    # We change a copy. If a tool call fails in the middle, the saved state is still correct
+    new_notebook = copy.deepcopy(state["book"])
+    tool_results = []
+    for tool_call in _open_tool_calls(state["items"]):
+        result = _run_tool_call(state, tool_call, new_notebook)
+        tool_results.append(_create_tool_result(tool_call, result))
+    return Command(update={"items": state["items"] + tool_results, "book": new_notebook}, goto="think")
+
+
+def _run_tool_call(state: AgentState, tool_call: dict, new_notebook: dict) -> dict:
+    """One tool call, from the request of the model to the result."""
+    run_id = state["run_id"]
+    call_id = tool_call["call_id"]
+    tool = tool_call["name"]
+    started_at = time.monotonic()
+
+    # Step 1: Read the input that the model chose
+    arguments = _read_arguments(tool_call)
+    why = arguments.pop("why", "")
+
+    # Step 2: Show the call on the screen
+    event_store.add_event(run_id, "tool_call", call=call_id, tool=tool, why=why, args=arguments)
+
+    # Step 3: Call the tool through MCP, and write the result in the notebook
+    with steps.open_tool_call(run_id, call_id, tool, why, arguments) as step:
+        try:
+            _refuse_unknown_tool(tool)
+            result = mcp_client.call_tool(tool, arguments, state["case"]["tender_id"])
+            result = notebook.write_result(new_notebook, tool, arguments, result)
+            succeeded = True
+        except mcp_client.ToolCallError as error:
+            # A wrong input is not the end. The agent reads the message and tries again
+            result = {"error": str(error)}
+            succeeded = False
+            steps.add_warning(step, str(error))
+        step.update(output=result)
+    seconds = round(time.monotonic() - started_at, 2)
+
+    # Step 4: Show the result on the screen
+    _pause_for_person(state)
+    event_store.add_event(run_id, "tool_result", call=call_id, tool=tool, ok=succeeded, result=result, seconds=seconds)
+    return result
+
+
+def _read_arguments(tool_call: dict) -> dict:
+    try:
+        return json.loads(tool_call["arguments"])
+    except ValueError:
+        return {}  # the tool will say which input is missing
+
+
+def _refuse_unknown_tool(tool: str) -> None:
+    if tool == SUBMIT_ANSWER:
+        raise mcp_client.ToolCallError("Hand in the answer on its own, after you have read the other results.")
+    known_tools = [known["name"] for known in mcp_client.list_tools()]
+    if tool not in known_tools:
+        raise mcp_client.ToolCallError(f"There is no tool called {tool}.")
+
+
+# ---- Step "check" --------------------------------------------------------------------
+
+
+def check(state: AgentState) -> Command[Literal["think", "you_decide"]]:
+    """Compare the answer with the notebook. A good answer goes to the person, a wrong one goes back."""
+    _show_on_screen(state, "check")
+
+    # Step 1: Read the answer
+    tool_call = _open_tool_calls(state["items"])[0]
+    submitted = json.loads(tool_call["arguments"])
+    submitted.pop("why", None)
+
+    # Step 2: Check it
+    requirements = tender_store.get_requirements(tender_store.get_tender(state["case"]["tender_id"]))
+    problems = _find_problems(state, requirements, submitted)
+    steps.record_guardrails(state, requirements, submitted, problems)
+
+    # Step 3: Send it back, or accept it
+    if problems:
+        return _send_answer_back(state, tool_call, problems)
+    return _accept_answer(state, tool_call, requirements, Answer.model_validate(submitted))
+
+
+def _find_problems(state: AgentState, requirements: list[dict], submitted: dict) -> list[str]:
+    try:
+        answer = Answer.model_validate(submitted)  # first the shape: are all fields there?
+    except ValidationError as error:
+        return guardrails.describe_format_problems(error)
+    return guardrails.find_problems(requirements, state["book"], answer)  # then the content
+
+
+def _send_answer_back(state: AgentState, tool_call: dict, problems: list[str]) -> Command:
+    """The agent gets the list of problems and tries again, but not for ever."""
+    event_store.add_event(state["run_id"], "returned", problems=problems)
+    times_returned = state["returns"] + 1
+    limit = settings().agent_max_returns
+    if times_returned >= limit:
+        raise AgentStopped(
+            f"The answer failed its checks {limit} times, so I did not accept it. Last problem: {problems[0]}"
+        )
+    reply = _create_tool_result(tool_call, {"accepted": False, "problems": problems})
+    return Command(update={"items": state["items"] + [reply], "returns": times_returned}, goto="think")
+
+
+def _accept_answer(state: AgentState, tool_call: dict, requirements: list[dict], answer: Answer) -> Command:
+    result = _create_result(answer, requirements, state["book"])
+    event_store.add_event(state["run_id"], "accepted", decision=answer.decision)
+    steps.record_recommendation(state["run_id"], result, state["book"])
+
+    reply = _create_tool_result(tool_call, {"accepted": True})
+    return Command(update={"items": state["items"] + [reply], "result": result}, goto="you_decide")
+
+
+def _create_result(answer: Answer, requirements: list[dict], notebook_of_run: dict) -> dict:
+    """The answer, with everything that the result page shows next to it."""
+    quotes = []
+    for quote in answer.quotes:
+        rule = rulebook.load_rules()[quote.rule_id]
+        quotes.append(
+            {
+                "rule_id": quote.rule_id,
+                "quote": quote.quote,
+                "title": rule["title"],
+                "title_ar": rule["title_ar"],
+                "text": rule["text"],
+                "text_ar": rule["text_ar"],
+            }
+        )
+    calculations = notebook_of_run["costs"]
+    return answer.model_dump() | {
+        "needs": requirements,
+        "cost": calculations.get(answer.cost_id),
+        "ways": list(calculations.values()) if notebook_of_run["compared"] else [],
+        "win_chance": notebook_of_run["win_chance"],
+        "partner": company_store.find_partner_by_id(company_store.get_company(), answer.partner_id),
+        "quotes": quotes,
     }
-    ask = f"Should {company['profile']['name']} bid for tender {tender_id}?"
-    return {
-        "run_id": run_id,
-        "mode": mode,
-        "case": case,
-        "items": [{"role": "user", "content": ask}],
-        "book": notebook.new(),
-        "turns": 0,
-        "returns": 0,
-        "result": None,
-        "question": "",
-    }
 
 
-def _enter(state: State, node: str) -> None:
-    """Tell the screen where we are. The built-in rules are very fast, so they pause for the person watching."""
-    events.add(state["run_id"], "node", node=node)
-    _pause(state)
+# ---- Step "you_decide" (human in the loop) -----------------------------------------------
 
 
-def _pause(state: State) -> None:
+def you_decide(state: AgentState) -> Command[Literal["think", "__end__"]]:
+    """Wait here, for minutes or for weeks, until a person decides.
+
+    interrupt() stops the graph and saves it. Nothing runs while it waits. When the person decides,
+    run_manager.decide() starts the graph again, and interrupt() returns the decision.
+    """
+    decision = interrupt(state["result"]["decision"])
+    if decision["action"] != "look_again":
+        return Command(goto=END)
+
+    # "Look again": the question goes into the conversation, and the agent gets new turns
+    question = {"role": "user", "content": f"Look into this before I decide: {decision['note']}"}
+    return Command(
+        update={"items": state["items"] + [question], "question": decision["note"], "turns": 0, "returns": 0},
+        goto="think",
+    )
+
+
+# ---- Small helpers --------------------------------------------------------------------------
+
+
+def _show_on_screen(state: AgentState, step: str) -> None:
+    event_store.add_event(state["run_id"], "node", node=step)
+    _pause_for_person(state)
+
+
+def _pause_for_person(state: AgentState) -> None:
+    """The built-in rules are very fast. A short pause lets the person follow them."""
     if state["mode"] == "offline":
         time.sleep(settings().agent_step_seconds)
 
 
-def _open_calls(state: State) -> list[dict]:
-    """The tool calls that have no answer yet."""
-    answered = {i["call_id"] for i in state["items"] if i.get("type") == "function_call_output"}
-    return [i for i in state["items"] if i.get("type") == "function_call" and i["call_id"] not in answered]
+def _open_tool_calls(conversation: list[dict]) -> list[dict]:
+    """The tool calls that have no result yet."""
+    answered_ids = set()
+    for item in conversation:
+        if item.get("type") == "function_call_output":
+            answered_ids.add(item["call_id"])
+
+    open_calls = []
+    for item in conversation:
+        if item.get("type") == "function_call" and item["call_id"] not in answered_ids:
+            open_calls.append(item)
+    return open_calls
 
 
-def _reply(call: dict, result: dict) -> dict:
+def _create_tool_result(tool_call: dict, result: dict) -> dict:
+    """The result of a tool, in OpenAI's format. The call_id tells the model which call it belongs to."""
     return {
         "type": "function_call_output",
-        "call_id": call["call_id"],
+        "call_id": tool_call["call_id"],
         "output": json.dumps(result, ensure_ascii=False),
     }
 
 
-def think(state: State) -> Command[Literal["use_tools", "check"]]:
-    if state["turns"] >= settings().agent_max_turns:
-        raise BrainError(f"The agent did not finish within {settings().agent_max_turns} turns, so I stopped it.")
-    _enter(state, "think")
-    number = events.step_number(state["run_id"])
-    step = next_step(state["mode"], state["case"], state["items"], state["book"], state["question"], number)
-    calls = [i for i in step["items"] if i.get("type") == "function_call"]
-    events.add_usage(state["run_id"], step["usage"])
-    if not calls:
-        raise BrainError("The model answered without using a tool. Press Continue to try again.")
-    done = len(calls) == 1 and calls[0]["name"] == "submit_answer"
-    return Command(
-        update={"items": state["items"] + step["items"], "turns": state["turns"] + 1, "question": ""},
-        goto="check" if done else "use_tools",
-    )
+# ---- Put the graph together --------------------------------------------------------------------
 
 
-def use_tools(state: State) -> Command[Literal["think"]]:
-    _enter(state, "use_tools")
-    book, replies = copy.deepcopy(state["book"]), []
-    offered = [t["name"] for t in mcp_client.tools()]
-    for call in _open_calls(state):
-        name, started = call["name"], time.monotonic()
-        try:
-            args = json.loads(call["arguments"])
-        except ValueError:
-            args = {}
-        why = args.pop("why", "")
-        events.add(state["run_id"], "tool_call", call=call["call_id"], tool=name, why=why, args=args)
-        title = f"{events.step_number(state['run_id'])} · Tool · {name}"
-        if about := args.get("requirement_id"):
-            title += f" ({about})"
-        with recorder.step(title, "tool", args, metadata={"why": why, "call_id": call["call_id"]}) as seen:
-            try:
-                if name == "submit_answer":
-                    raise mcp_client.ToolProblem(
-                        "Hand in the answer on its own, after you have read the other results."
-                    )
-                if name not in offered:
-                    raise mcp_client.ToolProblem(f"There is no tool called {name}.")
-                result, ok = (
-                    notebook.write(book, name, args, mcp_client.call(name, args, state["case"]["tender_id"])),
-                    True,
-                )
-            except mcp_client.ToolProblem as problem:
-                result, ok = {"error": str(problem)}, False
-                seen.update(level="WARNING", status_message=recorder.safe(str(problem)))
-            seen.update(output=result)
-        seconds = round(time.monotonic() - started, 2)
-        _pause(state)
-        events.add(
-            state["run_id"], "tool_result", call=call["call_id"], tool=name, ok=ok, result=result, seconds=seconds
-        )
-        replies.append(_reply(call, result))
-    return Command(update={"items": state["items"] + replies, "book": book}, goto="think")
-
-
-def check(state: State) -> Command[Literal["think", "you_decide"]]:
-    _enter(state, "check")
-    call, book = _open_calls(state)[0], state["book"]
-    given = json.loads(call["arguments"])
-    given.pop("why", None)
-    needs = store.requirements(store.tender(state["case"]["tender_id"]))
-    title = f"{events.step_number(state['run_id'])} · Guardrail · attempt {state['returns'] + 1}"
-    shown, rules = recorder.view(story.claims, needs, book, given), {"what_is_checked": CHECKED}
-    with recorder.step(title, "guardrail", shown, metadata=rules) as seen:
-        try:
-            answer = Answer.model_validate(given)
-            wrong = problems(needs, book, answer)
-        except ValidationError as error:
-            wrong = [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.errors()[:5]]
-        seen.update(output={"passed": not wrong, "problems": wrong})
-        if wrong:
-            seen.update(
-                name=f"{title} · failed ({len(wrong)})", level="WARNING", status_message=recorder.safe(wrong[0])
-            )
-        else:
-            seen.update(name=f"{title} · passed")
-    if wrong:
-        events.add(state["run_id"], "returned", problems=wrong)
-        if state["returns"] + 1 >= settings().agent_max_returns:
-            raise BrainError(
-                f"The answer failed its checks {settings().agent_max_returns} times, so I did not accept it. Last problem: {wrong[0]}"
-            )
-        reply = _reply(call, {"accepted": False, "problems": wrong})
-        return Command(update={"items": state["items"] + [reply], "returns": state["returns"] + 1}, goto="think")
-    result = answer.model_dump() | {
-        "needs": needs,
-        "cost": book["costs"].get(answer.cost_id),
-        "ways": list(book["costs"].values()) if book["compared"] else [],
-        "win_chance": book["win_chance"],
-        "partner": next((p for p in store.company()["partners"] if p["id"] == answer.partner_id), None),
-        "quotes": [
-            q.model_dump() | {k: rulebook.rules()[q.rule_id][k] for k in ("title", "title_ar", "text", "text_ar")}
-            for q in answer.quotes
-        ],
-    }
-    events.add(state["run_id"], "accepted", decision=answer.decision)
-    recorder.note(
-        f"{events.step_number(state['run_id'])} · Final recommendation · {answer.decision.replace('_', ' ').upper()}",
-        "chain",
-        recorder.view(story.evidence, result, book),
-        recorder.view(story.recommendation, result),
-    )
-    return Command(
-        update={"items": state["items"] + [_reply(call, {"accepted": True})], "result": result}, goto="you_decide"
-    )
-
-
-def you_decide(state: State) -> Command[Literal["think", "__end__"]]:
-    """Wait here, for minutes or for weeks, until a person decides."""
-    decision = interrupt(state["result"]["decision"])
-    if decision["action"] != "look_again":
-        return Command(goto=END)
-    ask = {"role": "user", "content": f"Look into this before I decide: {decision['note']}"}
-    return Command(
-        update={"items": state["items"] + [ask], "question": decision["note"], "turns": 0, "returns": 0}, goto="think"
-    )
-
-
-@cache
-def agent():
-    pool = ConnectionPool(
+@cache  # build it once, and use it for every run
+def get_agent() -> CompiledStateGraph:
+    # Step 1: Connect to PostgreSQL, where LangGraph saves the state after every step (a "checkpoint")
+    connections = ConnectionPool(
         settings().database_url,
         min_size=1,
         max_size=8,
         open=True,
-        kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
+        kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},  # the saver needs these
     )
-    atexit.register(pool.close)
-    saver = PostgresSaver(pool)
-    saver.setup()
-    build = StateGraph(State)
-    for node in (think, use_tools, check, you_decide):
-        build.add_node(node)
-    build.set_entry_point("think")
-    return build.compile(checkpointer=saver)
+    atexit.register(connections.close)
+    checkpointer = PostgresSaver(connections)
+    checkpointer.setup()  # creates its tables the first time
+
+    # Step 2: Add the four steps. There are no fixed arrows: each step chooses the next one with goto
+    graph = StateGraph(AgentState)
+    graph.add_node("think", think)
+    graph.add_node("use_tools", use_tools)
+    graph.add_node("check", check)
+    graph.add_node("you_decide", you_decide)
+    graph.set_entry_point("think")
+
+    # Step 3: Make it ready to run
+    return graph.compile(checkpointer=checkpointer)

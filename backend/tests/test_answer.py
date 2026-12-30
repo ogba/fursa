@@ -2,16 +2,18 @@
 
 import pytest
 
-from app.agent import graph, runs
-from app.agent.answer import Answer, problems
-from app.database import store
+from app.agent import run_manager
+from app.agent.answer import Answer
+from app.agent.graph import get_agent
+from app.agent.guardrails import find_problems
+from app.database import tender_store
 
 
 @pytest.fixture
 def good(analyse):
     """A correct answer for T-101, with the notebook that belongs to it."""
     run_id = analyse("T-101")
-    state = graph.agent().get_state(runs._place(run_id)).values
+    state = get_agent().get_state(run_manager._thread_config(run_id)).values
     fields = Answer.model_fields.keys()
     answer = {k: v for k, v in state["result"].items() if k in fields}
     answer["quotes"] = [{k: q[k] for k in ("rule_id", "quote")} for q in answer["quotes"]]
@@ -19,7 +21,11 @@ def good(analyse):
 
 
 def check(answer: dict, book: dict) -> str:
-    return " ".join(problems(store.requirements(store.tender("T-101")), book, Answer.model_validate(answer)))
+    return " ".join(
+        find_problems(
+            tender_store.get_requirements(tender_store.get_tender("T-101")), book, Answer.model_validate(answer)
+        )
+    )
 
 
 def test_a_good_answer_passes(good):

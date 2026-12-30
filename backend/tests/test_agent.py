@@ -6,21 +6,20 @@ from pathlib import Path
 import pytest
 from fastapi import HTTPException
 
-from app.agent import runs
+from app.agent import run_manager
 from app.config import settings
-from app.database import events, store
-from app.database.tables import Run, session
-from app.documents import reader
+from app.database import company_store, event_store, run_store, tender_store
+from app.database.tables import Run
+from app.documents import file_reader, tender_details
 from app.mcp import client as mcp_client
 
 
 def load(run_id: str) -> Run:
-    with session() as s:
-        return s.get(Run, run_id)
+    return run_store.get_run(run_id)
 
 
 def used(run_id: str) -> list[str]:
-    return [e["tool"] for e in events.after(run_id) if e["kind"] == "tool_call"]
+    return [e["tool"] for e in event_store.list_events(run_id) if e["kind"] == "tool_call"]
 
 
 @pytest.mark.parametrize(
@@ -53,7 +52,7 @@ def test_the_partner_with_a_too_big_share_is_not_chosen(analyse):
 def test_a_change_in_the_company_changes_the_advice(analyse):
     assert load(analyse("T-101")).result["decision"] == "bid"
     for person in ("E04", "E05"):
-        store.set_available("employees", person, False)
+        company_store.set_available("employees", person, False)
     second = load(analyse("T-101"))
     assert second.number == 2
     assert second.result["decision"] != "bid"
@@ -61,11 +60,11 @@ def test_a_change_in_the_company_changes_the_advice(analyse):
 
 def test_your_own_file(analyse):
     content = (Path(__file__).parent / "example-tender.pdf").read_bytes()
-    tender_id = store.add_tender("example.pdf", content)
-    tender = store.tender(tender_id)
+    tender_id = tender_store.add_uploaded_tender("example.pdf", content)
+    tender = tender_store.get_tender(tender_id)
     assert (tender["title"], tender["agency"]) == ("Question assistant for hospital staff", "Nakheel Health Group")
     assert (tender["value"], tender["closing"]) == (2_200_000, "2027-03-14")
-    assert store.file(tender_id).content == content
+    assert tender_store.get_file(tender_id).content == content
     assert load(analyse(tender_id)).result["decision"] == "bid"
 
 
@@ -78,7 +77,7 @@ def test_your_own_file(analyse):
     ],
 )
 def test_a_file_without_enough_details_leads_to_questions(analyse, text):
-    run = load(analyse(store.add_tender("a.txt", text.encode())))
+    run = load(analyse(tender_store.add_uploaded_tender("a.txt", text.encode())))
     assert (run.status, run.result["decision"]) == ("waiting", "ask_first"), run.error
     assert run.result["questions"]
 
@@ -89,55 +88,74 @@ def test_a_file_without_enough_details_leads_to_questions(analyse, text):
 )
 def test_bad_files_get_a_clear_message(name, content):
     with pytest.raises(ValueError, match="file"):
-        reader.read_file(name, content)
+        file_reader.read_file(name, content)
 
 
 def test_agree_and_disagree_are_final(analyse):
     run_id = analyse("T-101")
-    runs.decide(run_id, "approve", "Good")
+    run_manager.decide(run_id, "approve", "Good")
     assert load(run_id).status == "approved"
     with pytest.raises(HTTPException):
-        runs.decide(run_id, "reject", "Changed my mind")
+        run_manager.decide(run_id, "reject", "Changed my mind")
 
 
 def test_look_again_makes_the_agent_work_more(analyse):
     run_id = analyse("T-101")
     before = len(used(run_id))
-    runs.decide(run_id, "look_again", "How can a bidder use a partner?", wait=True)
+    run_manager.decide(run_id, "look_again", "How can a bidder use a partner?", wait=True)
     assert used(run_id)[before:] == ["search_rules", "compare_ways_to_deliver"]
     assert load(run_id).status == "waiting"
 
 
 def test_it_continues_where_it_stopped(analyse, monkeypatch):
-    real, count = mcp_client.call, []
+    real, count = mcp_client.call_tool, []
 
     def fails_once(name, args, tender_id):
         count.append(name)
         if len(count) == 4:
-            raise mcp_client.ServerDown("The MCP server with the tools does not answer.")
+            raise mcp_client.McpServerDown("The MCP server with the tools does not answer.")
         return real(name, args, tender_id)
 
-    monkeypatch.setattr(mcp_client, "call", fails_once)
+    monkeypatch.setattr(mcp_client, "call_tool", fails_once)
     run_id = analyse("T-101")
     assert load(run_id).status == "stopped"
-    runs.resume(run_id, wait=True)
+    run_manager.continue_run(run_id, wait=True)
     assert load(run_id).status == "waiting"
     assert count.count("read_tender") == 1  # the finished steps are not done again
 
 
+def test_continue_works_after_many_failures(analyse, monkeypatch):
+    """If OpenAI is down for a while, a person may press Continue again and again. The run must survive that."""
+    from app.agent import graph
+    from app.agent.errors import AgentStopped
+
+    def always_fails(*_):
+        raise AgentStopped("I can't reach OpenAI.")
+
+    run_id = analyse("T-101")
+    with monkeypatch.context() as broken:
+        broken.setattr(graph, "choose_next_step", always_fails)
+        run_manager.decide(run_id, "look_again", "How can a bidder use a partner?", wait=True)
+        for _ in range(3):
+            run_manager.continue_run(run_id, wait=True)
+            assert (load(run_id).status, load(run_id).error) == ("stopped", "I can't reach OpenAI.")
+    run_manager.continue_run(run_id, wait=True)
+    assert load(run_id).status == "waiting"
+
+
 def test_a_restart_marks_working_runs_as_stopped():
-    run_id = runs.create("T-101", "offline")
-    runs.mark_stopped()
+    run_id = run_manager.create_run("T-101", "offline")
+    run_store.mark_interrupted_runs_as_stopped()
     assert load(run_id).status == "stopped"
-    runs.resume(run_id, wait=True)
+    run_manager.continue_run(run_id, wait=True)
     assert load(run_id).status == "waiting"
 
 
 def test_the_agent_reads_what_is_in_the_file():
     """Our list and the PDF files must say the same, also when a sentence takes two lines."""
     for t in json.loads((settings().data_dir / "tenders" / "practice.json").read_text()):
-        saved = store.tender(t["id"])
-        assert [r["text"] for r in store.requirements(saved)] == t["requirements"]
-        terms = reader.contract(saved["document"])
+        saved = tender_store.get_tender(t["id"])
+        assert [r["text"] for r in tender_store.get_requirements(saved)] == t["requirements"]
+        terms = tender_details.find_contract_terms(saved["document"])
         assert (terms["value"], terms["months"], terms["team"]) == (t["value"], t["months"], t["team"])
-        assert all(r["page"] > 1 for r in store.requirements(saved))
+        assert all(r["page"] > 1 for r in tender_store.get_requirements(saved))

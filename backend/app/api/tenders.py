@@ -5,32 +5,32 @@ from urllib.parse import quote
 from fastapi import APIRouter, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 
-from ..agent import brains
+from ..agent import card_reader
 from ..config import settings
-from ..database import store
-from .runs import all_runs
+from ..database import tender_store
+from .runs import run_summaries
 
 router = APIRouter()
 
 
 @router.get("/tenders")
 def list_tenders() -> list[dict]:
-    found = all_runs()
-    return [
-        {k: v for k, v in t.items() if k != "document"} | {"runs": [r for r in found if r["tender_id"] == t["id"]]}
-        for t in store.tenders()
-    ]
+    """Every tender with its runs. The list leaves out the full text, because it is long."""
+    all_runs = run_summaries()
+    tenders = []
+    for tender in tender_store.list_tenders():
+        tender = tender | {"runs": _runs_of(tender["id"], all_runs)}
+        del tender["document"]
+        tenders.append(tender)
+    return tenders
 
 
 @router.get("/tenders/{tender_id}")
 def get_tender(tender_id: str) -> dict:
-    try:
-        tender = store.tender(tender_id)
-    except ValueError as error:
-        raise HTTPException(404, "I can't find that tender.") from error
+    tender = _find_tender(tender_id)
     return tender | {
-        "requirements": store.requirements(tender),
-        "runs": [r for r in all_runs() if r["tender_id"] == tender_id],
+        "requirements": tender_store.get_requirements(tender),
+        "runs": _runs_of(tender_id, run_summaries()),
     }
 
 
@@ -39,9 +39,11 @@ def add_tender(file: UploadFile) -> dict:
     """Analyse your own document instead of one from the list."""
     if (file.size or 0) > settings().max_file_mb * 1_000_000:
         raise HTTPException(413, "This file is too big.")
+    name = (file.filename or "")[-120:]
+    content = file.file.read()
+    read_card_with_ai = card_reader.read_card if settings().live_ready else None
     try:
-        reader = brains.read_card if settings().live_ready else None
-        return {"id": store.add_tender((file.filename or "")[-120:], file.file.read(), reader)}
+        return {"id": tender_store.add_uploaded_tender(name, content, read_card_with_ai)}
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 
@@ -49,38 +51,48 @@ def add_tender(file: UploadFile) -> dict:
 @router.get("/example-files")
 def example_files() -> list[str]:
     """Real tenders that people can download and then upload."""
-    return sorted(p.name for p in settings().try_dir.glob("*.pdf"))
+    return sorted(path.name for path in settings().try_dir.glob("*.pdf"))
 
 
 @router.get("/example-files/{name}")
 def example_file(name: str) -> FileResponse:
-    if name not in example_files():
+    if name not in example_files():  # only files from our list, so nobody can read other files of the server
         raise HTTPException(404, "I can't find that file.")
     return FileResponse(settings().try_dir / name, filename=name)
 
 
 @router.get("/tenders/{tender_id}/logo")
 def get_logo(tender_id: str) -> Response:
-    picture = store.logo(tender_id)
-    if not picture:
+    logo = tender_store.get_logo(tender_id)
+    if not logo:
         raise HTTPException(404, "This tender has no logo.")
-    return Response(picture, media_type="image/png")
+    return Response(logo, media_type="image/png")
 
 
 @router.get("/tenders/{tender_id}/file")
 def get_file(tender_id: str, download: bool = False) -> Response:
     """The original file, to show it in the page or to download it."""
-    try:
-        file = store.file(tender_id)
-    except ValueError as error:
-        raise HTTPException(404, "I can't find that tender.") from error
-    kind = "application/pdf" if file.name.lower().endswith(".pdf") else "text/plain; charset=utf-8"
-    how = "attachment" if download else "inline"
+    _find_tender(tender_id)
+    file = tender_store.get_file(tender_id)
+    is_pdf = file.name.lower().endswith(".pdf")
+    show_or_download = "attachment" if download else "inline"
     return Response(
         file.content,
-        media_type=kind,
+        media_type="application/pdf" if is_pdf else "text/plain; charset=utf-8",
         headers={
+            # "nosniff": the browser must not run an uploaded text file as a web page
             "X-Content-Type-Options": "nosniff",
-            "Content-Disposition": f"{how}; filename*=UTF-8''{quote(file.name)}",
+            "Content-Disposition": f"{show_or_download}; filename*=UTF-8''{quote(file.name)}",
         },
     )
+
+
+def _runs_of(tender_id: str, runs: list[dict]) -> list[dict]:
+    return [run for run in runs if run["tender_id"] == tender_id]
+
+
+def _find_tender(tender_id: str) -> dict:
+    try:
+        return tender_store.get_tender(tender_id)
+    except ValueError as error:
+        raise HTTPException(404, "I can't find that tender.") from error

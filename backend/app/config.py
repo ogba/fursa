@@ -1,4 +1,9 @@
-"""All settings. Change them in the .env file, not in the code."""
+"""All settings. Change them in the .env file, not in the code.
+
+Each field below can be set in .env with the same name in capital letters:
+    openai_model  ->  OPENAI_MODEL=gpt-6.2-sol
+The value here is the default. Other files read a setting with settings().openai_model
+"""
 
 from functools import cache
 from pathlib import Path
@@ -11,19 +16,20 @@ ROOT = Path(__file__).parent.parent.parent
 
 
 class Settings(BaseSettings):
+    # Where to look, and what to do with extra or empty lines in .env: ignore them
     model_config = SettingsConfigDict(env_file=ROOT / ".env", extra="ignore", env_ignore_empty=True)
 
-    # OpenAI
+    # OpenAI. SecretStr hides the key if somebody prints the settings
     openai_api_key: SecretStr = SecretStr("")
     openai_base_url: str = "https://api.openai.com/v1"
     openai_model: str = "gpt-6.2-sol"
-    openai_effort: str = "low"
+    openai_effort: str = "low"  # how much the model thinks: low, medium or high
     openai_timeout: float = 60
     openai_retries: int = 2
     openai_max_output_tokens: int = 8000
 
     # The agent
-    agent_max_turns: int = 16
+    agent_max_turns: int = 16  # how many times the agent may think in one run
     agent_max_returns: int = 3  # how many times an answer may fail its checks
     agent_step_seconds: float = 1.2  # a pause after each step of the built-in rules, so people can follow
     max_price_rise_pct: float = 10  # above this, "raise the price" becomes "don't bid"
@@ -40,14 +46,15 @@ class Settings(BaseSettings):
     # Whose words go into the record: "demo" = only the tenders that come with the app, "all", or "none"
     trace_content: Literal["demo", "all", "none"] = "demo"
 
-    # Rules
-    partner_limit_pct: float = 30
-    partner_rule: str = "RULE-3"
+    # Rules about partners
+    partner_limit_pct: float = 30  # the biggest share of the work a partner may have
+    partner_rule: str = "RULE-3"  # the rule that says so
+    # A requirement with one of these phrases can't be covered by a partner
     bidder_only_phrases: str = "bidder itself,partner is not accepted,commercial registration"
 
     # Search
     embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
-    search_results: int = 3
+    search_results: int = 3  # how many rules a search returns
 
     # Your own files
     max_file_mb: float = 5
@@ -63,9 +70,10 @@ class Settings(BaseSettings):
 
     @property
     def live_ready(self) -> bool:
+        """Is there an OpenAI key? Without one, only the built-in rules work."""
         return bool(self.openai_api_key.get_secret_value())
 
 
-@cache
+@cache  # read the .env file once
 def settings() -> Settings:
     return Settings()
