@@ -1,17 +1,15 @@
 """Who decides the next step: an OpenAI model, or simple written rules.
 
-Both get the same information and return the same thing: the tools to call next.
-The app always shows which one is working.
+Both return the same thing: the tools to call next. The app always shows which one works.
 """
 
-import time
 from functools import cache
 
 import openai
 
-from . import offline
+from . import mcp_client, offline
+from .answer import Answer
 from .config import settings
-from .tools import specs
 
 
 class BrainError(Exception):
@@ -28,13 +26,45 @@ def client() -> openai.OpenAI:
     )
 
 
+def _strict(schema: dict) -> dict:
+    """OpenAI wants every field required, and no defaults or titles."""
+    def clean(node):
+        if isinstance(node, list):
+            return [clean(n) for n in node]
+        if not isinstance(node, dict):
+            return node
+        if "$ref" in node:
+            return clean(schema["$defs"][node["$ref"].split("/")[-1]])
+        node = {k: clean(v) for k, v in node.items() if k not in ("$defs", "default") and not (k == "title" and isinstance(v, str))}
+        if node.get("type") == "object":
+            node["required"] = list(node.get("properties", {}))
+            node["additionalProperties"] = False
+        return node
+    return clean(schema)
+
+
+@cache
+def specs() -> list[dict]:
+    """What the model may use: every tool the MCP server offers, and one way to hand in the answer."""
+    offered = [(t["name"], t["description"], t["input"]) for t in mcp_client.tools()]
+    offered.append(("submit_answer", Answer.__doc__, Answer.model_json_schema()))
+    out = []
+    for name, description, schema in offered:
+        schema = _strict(schema)
+        schema["properties"].pop(mcp_client.HIDDEN, None)
+        schema["properties"] = {"why": {"type": "string", "description": "One short, simple sentence for the person watching: why you do this."}} | schema["properties"]
+        schema["required"] = list(schema["properties"])
+        schema.pop("description", None)
+        out.append({"type": "function", "name": name, "description": description, "parameters": schema, "strict": True})
+    return out
+
+
 def instructions() -> str:
     text = (settings().data_dir / "instructions.md").read_text()
     return text.replace("{max_price_rise_pct}", f"{settings().max_price_rise_pct:g}")
 
 
 def ask_openai(items: list[dict]) -> dict:
-    started = time.monotonic()
     response = _call(items)
     if response.status != "completed":
         reason = response.incomplete_details.reason if response.incomplete_details else response.status
@@ -43,8 +73,6 @@ def ask_openai(items: list[dict]) -> dict:
     return {
         "items": [item.model_dump(mode="json", exclude_none=True) for item in response.output],
         "usage": {
-            "calls": 1,
-            "seconds": round(time.monotonic() - started, 2),
             "input": usage.input_tokens,
             "cached": usage.input_tokens_details.cached_tokens,
             "output": usage.output_tokens,
@@ -82,7 +110,7 @@ def _call(items: list[dict]):
         raise BrainError(f"OpenAI returned an error ({error.status_code}). Press Continue to try again.") from error
 
 
-def next_step(mode: str, case: dict, items: list[dict], ledger: dict, note: str) -> dict:
+def next_step(mode: str, case: dict, items: list[dict], book: dict, question: str) -> dict:
     if mode == "live":
         return ask_openai(items)
-    return offline.next_step(case, ledger["log"], note)
+    return {"items": offline.next_step(case, book, question), "usage": {}}

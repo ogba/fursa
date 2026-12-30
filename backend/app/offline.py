@@ -1,12 +1,12 @@
-"""Written rules that replace the AI model when there is no internet or API key.
+"""Simple written rules that replace the AI model when there is no OpenAI key.
 
-The rules look at the tool results so far (the log) and pick the next step:
+The rules look at what the tools found so far and pick the next step:
 
-    1. read the tender          4. look for a partner if something is missing
-    2. model + law search       5. calculate the money
-    3. check each requirement   6. submit
+    1. read the tender             4. look for a partner if something is missing
+    2. search the rules            5. calculate the profit and the chance to win
+    3. check each requirement      6. hand in the answer
 
-They only understand simple sentences, like the ones in our demo documents.
+They only understand simple sentences, like the ones in our mock documents.
 A requirement they can't read becomes "unclear". They never guess.
 """
 
@@ -17,269 +17,186 @@ import secrets
 from .config import settings
 
 
-def next_step(case: dict, log: list[dict], note: str) -> dict:
-    steps = choose(case, log, note)
-    calls = []
-    for tool, args in steps:
-        calls.append({
-            "type": "function_call",
-            "call_id": f"offline_{secrets.token_hex(6)}",
-            "name": tool,
-            "arguments": json.dumps(args, ensure_ascii=False),
-        })
-    return {"items": calls, "usage": {"calls": 0, "seconds": 0, "input": 0, "cached": 0, "output": 0}}
+def next_step(case: dict, book: dict, question: str) -> list[dict]:
+    """The next tool calls, in the same format that OpenAI uses."""
+    return [{"type": "function_call", "call_id": f"offline_{secrets.token_hex(6)}", "name": tool, "arguments": json.dumps({"why": why, **args})}
+            for tool, why, args in choose(case, book["log"], question)]
 
 
 def results(log: list[dict], tool: str) -> list[dict]:
-    """Everything one tool has returned so far."""
     return [entry for entry in log if entry["tool"] == tool]
 
 
-def choose(case: dict, log: list[dict], note: str) -> list[tuple[str, dict]]:
+def choose(case: dict, log: list[dict], question: str) -> list[tuple[str, str, dict]]:
     if not log:
-        return [("read_tender", {"why": "See what the tender asks for."})]
-    if note:
-        return look_again(log, note)
-    if not results(log, "predict_fit"):
-        return [("predict_fit", {"why": "See if this work is in our field."}), first_search(case)]
+        return [("read_tender", "First I read the full document.", {})]
+    if question:
+        return look_again(log, question)
+    if not results(log, "search_rules"):
+        return [("search_rules", "I look for the rules that apply.", {"query": "Which papers and requirements must every bidder have?"})]
 
     checks = [step for need in case["requirements"] if (step := check_for(case, need))]
-    if checks and not any(entry["args"].get("requirement_id") for entry in log):
+    if checks and not any("requirement_id" in entry["args"] for entry in log):
         return checks
 
     failed = failed_requirements(log)
-    if failed and not results(log, "find_partners"):
+    if failed and not results(log, "find_partner"):
         return [partner_search(number, entry) for number, entry in failed.items()]
 
     partner = best_partner(log, failed)
-    if can_price(case, log, failed, partner):
-        budget = read_budget(case, partner)
-        if not results(log, "calculate_finances"):
-            return [("calculate_finances", {"why": "See if the work makes enough profit.", "delivery_option": "standard", **budget})]
-        first = results(log, "calculate_finances")[0]["result"]
-        if not first["meets_policy"] and not results(log, "compare_delivery_options"):
-            return [("compare_delivery_options", {"why": "The margin is too low. Try other ways to deliver.", **budget})]
-
-    return [("submit_recommendation", recommend(case, log, failed, partner))]
+    budget = read_budget(case, partner)
+    if budget and case["requirements"] and not unclear(case) and (partner or not failed):
+        if not results(log, "calculate_profit"):
+            return [("calculate_profit", "Now I check if this work makes enough profit.", budget)]
+        if not results(log, "calculate_profit")[0]["result"]["good_enough"] and not results(log, "compare_ways_to_deliver"):
+            return [("compare_ways_to_deliver", "The profit is too low. I try other ways to do the work.", budget)]
+        if not results(log, "predict_win_chance"):
+            return [("predict_win_chance", "I ask the prediction model how likely we are to win.", {
+                "contract_value": budget["contract_value"], "margin_pct": best_cost(log)["margin_pct"], "with_partner": bool(partner)})]
+    elif not (failed and not partner) and len(results(log, "search_rules")) < 2:
+        return [("search_rules", "Details are missing. I check how we can ask the agency.", {"query": "How can a bidder ask about unclear or missing information?"})]
+    return [("submit_answer", "I have what I need. I write the answer.", write_answer(case, log, failed, partner))]
 
 
 # ---- Reading simple sentences ----------------------------------------------
 
 def read_people(text: str) -> list[dict]:
-    """'1 Project Manager and 3 AI Engineers' -> two roles with a number each."""
-    people = []
-    for number, role in re.findall(r"(\d+) ([A-Z]\w+(?: [A-Z]\w+)*)", text):
-        people.append({"role": role.removesuffix("s"), "people": int(number)})
-    return people
+    """'1 Project Manager and 3 AI Engineers' -> two jobs with a number each."""
+    return [{"role": role.removesuffix("s"), "people": int(number)} for number, role in re.findall(r"(\d+) ([A-Z]\w+(?: [A-Z]\w+)*)", text)]
 
 
-def read_certificates(case: dict, text: str) -> list[str]:
-    known = {c["name"] for c in case["company"]["all_certifications"]}
-    for partner in case["company"]["partners"]:
-        known.update(partner["certifications"])
-    named = [name for name in sorted(known) if name.lower() in text.lower()]
-    if named:
-        return named
-    other = re.search(r"hold a (?:valid )?(.+?)(?: certificate| licence|\.|$)", text)
-    return [other[1]] if other else []
-
-
-def check_for(case: dict, need: dict) -> tuple[str, dict] | None:
+def check_for(case: dict, need: dict) -> tuple[str, str, dict] | None:
     """Pick the tool that can check one requirement."""
     number, text = need["id"], need["text"]
-    projects = re.search(r"(\d+) completed projects? in (.+?)\.?$", text)
-    if projects:
-        return "check_experience", {
-            "why": "Look for similar work we finished.", "requirement_id": number,
-            "field": projects[2], "projects_needed": int(projects[1]),
-        }
+    if projects := re.search(r"(\d+) completed projects? in (.+?)\.?$", text):
+        return "check_projects", "I look for similar projects we finished.", {"requirement_id": number, "field": projects[2], "projects_needed": int(projects[1])}
     if "available" in text and read_people(text):
-        return "check_team", {"why": "See if enough people are free.", "requirement_id": number, "people": read_people(text)}
-    if read_certificates(case, text):
-        return "check_certifications", {
-            "why": "Check the certificates we hold.", "requirement_id": number, "certifications": read_certificates(case, text),
-        }
+        return "check_team", "I check if enough people are free.", {"requirement_id": number, "people": read_people(text)}
+    if named := [name for name in case["known_certificates"] if name.lower() in text.lower()]:
+        return "check_certificates", "I check our certificates.", {"requirement_id": number, "certificates": named}
     return None
 
 
-def read_budget(case: dict, partner: str = "") -> dict | None:
-    text = "\n".join(document["text"] for document in case["documents"])
-    lines = dict(re.findall(r"^(Contract value|Duration|Team|Other costs): (.+)$", text, re.MULTILINE))
-    if "Contract value" not in lines or "Duration" not in lines or "Team" not in lines:
+def read_budget(case: dict, partner: str) -> dict | None:
+    lines = dict(re.findall(r"^(Contract value|Duration|Team|Other costs): (.+)$", case["document"], re.MULTILINE))
+
+    def number(name: str) -> int:
+        return int(re.sub(r"\D", "", lines.get(name, "")) or 0)
+
+    if not (number("Contract value") and number("Duration") and read_people(lines.get("Team", ""))):
         return None
 
-    def number(value: str) -> int:
-        return int(re.sub(r"\D", "", value) or 0)
-
     team = []
-    for need in read_people(lines["Team"]):
-        people = need["people"]
-        if partner:  # the partner supplies the people we don't have
-            free = [e for e in case["company"]["employees"] if e["role"] == need["role"] and e["available"]]
-            people = min(people, len(free))
+    for need in read_people(lines["Team"]):  # a partner supplies the people we don't have
+        people = min(need["people"], case["free_people"].get(need["role"], 0)) if partner else need["people"]
+        if people and need["role"] not in case["free_people"]:
+            return None  # we have no such job, so we can't know its cost
         if people:
-            team.append({"role": need["role"], "people": people, "months": number(lines["Duration"])})
-    return {
-        "contract_value": number(lines["Contract value"]), "team": team,
-        "other_costs": number(lines.get("Other costs", "")), "partner_id": partner,
-    }
+            team.append({"role": need["role"], "people": people, "months": number("Duration")})
+    return {"contract_value": number("Contract value"), "team": team, "other_costs": number("Other costs"), "partner_id": partner}
 
 
 # ---- Choosing the next step ------------------------------------------------
 
-def first_search(case: dict) -> tuple[str, dict]:
-    if case["requirements"]:
-        why, query = "Find what the law asks every bidder to have.", "الوثائق المطلوبة من المتنافس السجل التجاري والتراخيص"
-    else:
-        why, query = "Find how a bidder asks the agency questions.", "استفسارات المتنافسين عن وثائق المنافسة والرد عليها"
-    return "search_regulations", {"why": why, "query": query}
-
-
-def look_again(log: list[dict], note: str) -> list[tuple[str, dict]]:
-    """The manager asked a question. Search the law for it and look at the money again."""
-    steps = [("search_regulations", {"why": "Look into the manager's question.", "query": note})]
-    money = results(log, "calculate_finances")
-    if money:
-        budget = {k: v for k, v in money[-1]["args"].items() if k != "delivery_option"}
-        steps.append(("compare_delivery_options", {**budget, "why": "See if another way of working is better."}))
+def look_again(log: list[dict], question: str) -> list[tuple[str, str, dict]]:
+    """You asked a question. Search the rules for it, and compare the ways to deliver."""
+    steps = [("search_rules", "I look into your question.", {"query": question})]
+    if money := results(log, "calculate_profit"):
+        steps.append(("compare_ways_to_deliver", "I look for a better way to do the work.", money[-1]["args"]))
     return steps
 
 
 def failed_requirements(log: list[dict]) -> dict[str, dict]:
-    failed = {}
-    for tool in ("check_certifications", "check_team", "check_experience"):
-        for entry in results(log, tool):
-            if not entry["result"]["met"]:
-                failed[entry["args"]["requirement_id"]] = entry
-    return failed
+    checks = [entry for entry in log if "met" in entry["result"]]
+    return {entry["args"]["requirement_id"]: entry for entry in checks if not entry["result"]["met"]}
 
 
-def partner_search(number: str, entry: dict) -> tuple[str, dict]:
+def partner_search(number: str, entry: dict) -> tuple[str, str, dict]:
     missing = [c["certificate"] for c in entry["result"].get("certificates", []) if not c["valid"]]
-    return "find_partners", {
-        "why": f"We don't meet {number}. See if a partner may cover it.", "requirement_id": number,
-        "certifications": missing, "people": entry["args"].get("people", []),
-    }
+    return "find_partner", f"We don't meet {number}. I look for a partner.", {"requirement_id": number, "certificates": missing, "people": entry["args"].get("people", [])}
 
 
 def best_partner(log: list[dict], failed: dict) -> str:
     """The first partner that may cover every gap, or nothing."""
-    able = []
-    for entry in results(log, "find_partners"):
-        able.append({p["partner_id"] for p in entry["result"]["partners"] if p["usable"]})
-    if not failed or not able:
-        return ""
-    return min(set.intersection(*able), default="")
+    able = [{p["partner_id"] for p in entry["result"]["partners"] if p["usable"]} for entry in results(log, "find_partner")]
+    return min(set.intersection(*able), default="") if failed and able else ""
 
 
-def unclear_requirements(case: dict) -> list[str]:
+def unclear(case: dict) -> list[str]:
     return [need["id"] for need in case["requirements"] if not check_for(case, need)]
 
 
-def can_price(case: dict, log: list[dict], failed: dict, partner: str) -> bool:
-    if failed and not partner:
-        return False
-    return bool(case["requirements"] and read_budget(case) and not unclear_requirements(case))
+def best_cost(log: list[dict]) -> dict:
+    """The standard team if it earns enough. If not, the way with the best margin."""
+    first = results(log, "calculate_profit")[0]["result"]
+    ways = [way for entry in results(log, "compare_ways_to_deliver") for way in entry["result"]["ways"]]
+    return first if first["good_enough"] or not ways else max(ways, key=lambda way: way["margin_pct"])
 
 
-# ---- The recommendation ----------------------------------------------------
+# ---- The answer ------------------------------------------------------------
 
-def recommend(case: dict, log: list[dict], failed: dict, partner: str) -> dict:
-    unclear = unclear_requirements(case)
-    answers = []
-    for need in case["requirements"]:
-        number = need["id"]
-        if number in unclear:
-            answers.append({"id": number, "status": "unclear", "reason": "The offline rules can't read this requirement."})
-        elif number not in failed:
-            answers.append({"id": number, "status": "met", "reason": "Our records show we have this."})
-        elif partner:
-            answers.append({"id": number, "status": "met_by_partner", "reason": "Our partner covers what we lack."})
-        else:
-            answers.append({"id": number, "status": "not_met", "reason": "We don't have this, and no partner may cover it."})
+def write_answer(case: dict, log: list[dict], failed: dict, partner: str) -> dict:
+    def status(number: str) -> str:
+        if number in unclear(case):
+            return "unclear"
+        return "met" if number not in failed else "met_by_partner" if partner else "not_met"
 
     if failed and not partner:
-        decision = say_no(failed)
-    elif not can_price(case, log, failed, partner):
-        decision = ask_questions(unclear)
+        chosen = say_no(failed)
+    elif not results(log, "calculate_profit"):
+        chosen = ask_first(case)
     else:
-        decision = judge_money(case, log, partner)
-    return {
-        "why": "The checks are finished.", "requirements": answers, "citations": [cite(log, partner)],
-        "partner_id": partner, "finance_id": "", "questions": [], **decision,
-    }
+        chosen = judge_profit(case, log, partner)
+    return {"requirements": [{"id": n["id"], "status": status(n["id"])} for n in case["requirements"]], "quotes": [quote(log, chosen["decision"])],
+            "partner_id": partner, "cost_id": "", "questions": [], **chosen}
 
 
 def say_no(failed: dict) -> dict:
     return {
         "decision": "no_bid",
-        "headline": f"Don't bid. We can't meet {' and '.join(failed)}, and it is mandatory.",
-        "summary": "We checked our own records and our partners. We can't close the gap for this tender.",
-        "risks": ["A bid that misses a mandatory requirement would be excluded."],
-        "next_steps": ["Decide whether this ability is worth building for future tenders."],
+        "summary": f"We don't meet {' and '.join(failed)}, and it is mandatory. No partner may cover it. The agency would exclude our offer.",
+        "risks": ["Weeks of work on an offer that would be excluded."],
+        "next_steps": ["Use the time for another tender.", "Decide if this ability is worth building for later."],
     }
 
 
-def ask_questions(unclear: list[str]) -> dict:
-    questions = [f"Can you explain requirement {number}?" for number in unclear]
+def ask_first(case: dict) -> dict:
+    questions = [f"Can you explain requirement {number}?" for number in unclear(case)]
+    if not case["requirements"]:
+        questions.append("Which requirements are mandatory?")
+    if not read_budget(case, ""):
+        questions += ["What is the contract value?", "How long is the contract?", "Which team do you expect?"]
     return {
-        "decision": "need_info",
-        "headline": "Ask the agency for details before we spend time on this.",
-        "summary": "What we know is not enough to check our ability or the cost.",
-        "questions": questions or [
-            "What is the full scope of work?",
-            "Which certificates and experience are mandatory?",
-            "How long is the contract, and what team do you expect?",
-        ],
-        "risks": ["We could price the wrong work."],
-        "next_steps": ["Send the questions through Etimad."],
+        "decision": "ask_first", "questions": questions,
+        "summary": "The document does not say enough. We can't check our ability or the cost yet.",
+        "risks": ["We could price the wrong work."], "next_steps": ["Send the questions to the agency.", "Start the agent again when you have the answers."],
     }
 
 
-def judge_money(case: dict, log: list[dict], partner: str) -> dict:
-    options = [entry["result"] for entry in results(log, "calculate_finances")]
-    best = options[0]
-    if not best["meets_policy"]:
-        for entry in results(log, "compare_delivery_options"):
-            options += entry["result"]["options"]
-        best = max(options, key=lambda option: option["margin_pct"])
-    margins = f"The expected margin is {best['margin_pct']}%, and our minimum is {best['minimum_margin_pct']}%."
-
-    if best["meets_policy"]:
-        name = next((p["name"] for p in case["company"]["partners"] if p["id"] == partner), "")
+def judge_profit(case: dict, log: list[dict], partner: str) -> dict:
+    cost = best_cost(log)
+    margins = f"The expected margin is {cost['margin_pct']}%, and our minimum is {cost['minimum_margin_pct']}%."
+    if cost["good_enough"]:
+        name = case["partner_names"].get(partner, "")
         return {
-            "decision": "bid_with_partner" if partner else "bid", "finance_id": best["finance_id"],
-            "headline": f"Bid with {name}." if partner else "Bid. We meet every requirement.",
-            "summary": f"Every mandatory requirement is covered. {margins}",
-            "risks": ["The agency must approve the subcontractor in writing."] if partner else ["The price is based on assumed costs."],
-            "next_steps": [f"Agree terms with {name}."] * bool(partner) + ["Reserve the team.", "Prepare the proposal."],
+            "decision": "bid_with_partner" if partner else "bid", "cost_id": cost["cost_id"],
+            "summary": (f"{name} covers what we lack. " if partner else "We meet every requirement. ") + margins,
+            "risks": ["The agency must agree to the partner in writing."] if partner else ["The costs are estimates."],
+            "next_steps": ["Agree terms with the partner."] * bool(partner) + ["Reserve the team.", "Prepare the offer."],
         }
-
-    price = best["price_for_minimum_margin"]
-    highest = best["contract_value"] * (1 + settings().max_price_rise_pct / 100)
-    if price and price <= highest:
-        decision, headline = "revise_price", f"Raise the price to at least SAR {price:,}, or don't bid."
-    else:
-        decision, headline = "no_bid", "Don't bid. No way of delivering this makes enough profit."
-    return {
-        "decision": decision, "headline": headline, "finance_id": best["finance_id"],
-        "summary": f"We have the skills, but not the profit. {margins}",
-        "risks": ["A higher price may lose the tender."],
-        "next_steps": ["Review the scope and the price with sales."],
-    }
+    price = cost["lowest_good_price"]
+    if price and price <= cost["contract_value"] * (1 + settings().max_price_rise_pct / 100):
+        return {"decision": "raise_price", "cost_id": cost["cost_id"], "summary": f"We have the skills, but the profit is too low. {margins} The price must be at least SAR {price:,}.",
+                "risks": ["A higher price may lose the tender."], "next_steps": ["Review the price with sales.", "Prepare the offer with the new price."]}
+    return {"decision": "no_bid", "cost_id": cost["cost_id"], "summary": f"No way of doing this work makes enough profit. {margins}",
+            "risks": ["We would lose money."], "next_steps": ["Use the time for another tender."]}
 
 
-def cite(log: list[dict], partner: str) -> dict:
-    """Copy real words from the law. Never write them."""
-    if partner:
-        law = results(log, "find_partners")[0]["result"]["legal_basis"]
-        why = "This limits how much of the work a subcontractor may do."
-        limits = [line.strip() for line in law["text"].split("\n") if "%" in line]
-        quote = limits[0] if limits else law["text"]
-    else:
-        law = results(log, "search_regulations")[0]["result"]["articles"][0]
-        why = "This rule applies to everyone who takes part."
-        quote = " ".join(law["text"].split())
-    if len(quote) > 300:
-        quote = quote[:300].rsplit(" ", 1)[0]  # stop after a whole word
-    return {"article_id": law["article_id"], "quote": quote, "why": why}
+def quote(log: list[dict], decision: str) -> dict:
+    """Copy real words from a rule. Never write them."""
+    found = [rule for entry in results(log, "search_rules") for rule in entry["result"]["rules"]]
+    if decision == "bid_with_partner":
+        return {"rule_id": settings().partner_rule, "quote": f"The partner's share may not be more than {settings().partner_limit_pct:g}% of the contract value."}
+    wanted = {"no_bid": "excluded", "ask_first": "questions"}.get(decision, "Commercial Registration")
+    rule = next((r for r in found if wanted in r["text"]), found[0])
+    return {"rule_id": rule["rule_id"], "quote": rule["text"]}

@@ -1,4 +1,4 @@
-"""Start, continue and decide assessments. Each run works in its own thread."""
+"""Start, continue and decide runs. Each run works in its own thread."""
 
 import logging
 import secrets
@@ -8,66 +8,65 @@ from fastapi import HTTPException
 from langgraph.types import Command
 from sqlalchemy import func, select, update
 
-from . import agent, cases, events
+from . import agent, events, store, tracing
 from .brains import BrainError
-from .company import Changes
 from .config import settings
-from .db import Activity, Assessment, Recording, Tender, now, session
+from .db import Run, now, session
+from .mcp_client import ServerDown
 
 log = logging.getLogger("fursa")
 _working: set[str] = set()
 _lock = threading.Lock()
 
 
-def note(who: str, what: str, simulated: bool = False, at=None) -> None:
-    with session() as s:
-        s.add(Activity(who=who, what=what, simulated=simulated, at=at or now()))
+def _place(run_id: str) -> dict:
+    return {"configurable": {"thread_id": run_id}, "recursion_limit": 100}
 
 
-def create(ref: str, changes: Changes, mode: str, scenario: str | None = None, sample: bool = False) -> str:
+def create(tender_id: str, mode: str) -> str:
     if mode == "live" and not settings().live_ready:
-        raise HTTPException(409, "There is no OpenAI key yet. Add OPENAI_API_KEY to the .env file and restart, or use the offline rules.")
-    case, run_id = cases.build(ref, changes), secrets.token_hex(8)
+        raise HTTPException(409, "There is no OpenAI key. Add OPENAI_API_KEY to the .env file, or use the built-in rules.")
+    try:
+        store.tender(tender_id)
+    except ValueError as error:
+        raise HTTPException(404, "I can't find that tender.") from error
+    run_id = secrets.token_hex(8)
     with session() as s:
-        s.get(Tender, ref, with_for_update=True)  # two quick clicks can't get the same version number
-        last = s.scalar(select(func.max(Assessment.version)).where(Assessment.tender_ref == ref)) or 0
-        s.add(Assessment(id=run_id, tender_ref=ref, scenario=scenario, version=last + 1, mode=mode, usage={}, decisions=[],
-                         changes=changes.model_dump(), case=case, sample=sample))
+        last = s.scalar(select(func.max(Run.number)).where(Run.tender_id == tender_id)) or 0
+        s.add(Run(id=run_id, tender_id=tender_id, number=last + 1, mode=mode, usage={}, decisions=[]))
     return run_id
 
 
 def _work(run_id: str, given) -> None:
-    config = {"configurable": {"thread_id": run_id}, "recursion_limit": 100}
-    started = now()
-    outcome: dict = {}
+    started, outcome = now(), {}
+    with session() as s:
+        run = s.get(Run, run_id)
     try:
-        state = agent.graph().invoke(given, config)
-        outcome = {"status": "draft", "result": state["result"], "error": ""}
-    except BrainError as error:
-        outcome = {"status": "failed", "error": str(error)}
+        with tracing.step(f"Tender {run.tender_id}", "agent", {"tender": run.tender_id, "mode": run.mode}, run_id=run_id) as seen:
+            state = agent.graph().invoke(given, _place(run_id))
+            seen.update(output=state["result"])
+        outcome = {"status": "waiting", "result": state["result"], "error": ""}
+    except (BrainError, ServerDown) as error:
+        outcome = {"status": "stopped", "error": str(error)}
     except Exception:
-        log.exception("run %s failed", run_id)
-        outcome = {"status": "failed", "error": "Something broke on our side. The steps so far are saved. Press Continue to try again."}
+        log.exception("run %s stopped", run_id)
+        outcome = {"status": "stopped", "error": "Something broke on our side. The steps so far are saved. Press Continue to try again."}
     finally:
         with session() as s:
-            run = s.get(Assessment, run_id)
+            run = s.get(Run, run_id)
             for key, value in outcome.items():
                 setattr(run, key, value)
-            run.finished_at = now()
-            run.seconds = round(run.seconds + (run.finished_at - started).total_seconds(), 1)
-        if outcome.get("status") == "failed":
-            events.add(run_id, "failed", message=outcome["error"])
-        else:
-            _record(run_id)
-        events.add(run_id, "finished", status=outcome.get("status"))
+            run.seconds = round(run.seconds + (now() - started).total_seconds(), 1)
+        events.add(run_id, "node", node="you_decide") if outcome.get("status") == "waiting" else events.add(run_id, "stopped", message=outcome.get("error", ""))
         with _lock:
             _working.discard(run_id)
+        tracing.flush()
 
 
-def work(run_id: str, given, wait: bool = False) -> None:
+def _start(run_id: str, given, wait: bool) -> None:
     with _lock:
         if run_id in _working:
-            raise HTTPException(409, "This assessment is already running.")
+            raise HTTPException(409, "The agent is already working on this.")
         _working.add(run_id)
     if wait:
         _work(run_id, given)
@@ -77,72 +76,47 @@ def work(run_id: str, given, wait: bool = False) -> None:
 
 def begin(run_id: str, wait: bool = False) -> None:
     with session() as s:
-        run = s.get(Assessment, run_id)
-    work(run_id, agent.start_state(run_id, run.mode, run.case), wait)
+        run = s.get(Run, run_id)
+    _start(run_id, agent.start_state(run_id, run.mode, run.tender_id), wait)
 
 
-def _move(run_id: str, allowed: tuple[str, ...], to: str, problem: str) -> Assessment:
-    """Change the status only if it is what we expect, in one step in the database."""
+def _move(run_id: str, before: str, to: str, problem: str) -> None:
+    """Change the status only if it is what we expect, so two clicks can't both count."""
     with session() as s:
-        changed = s.execute(update(Assessment).where(Assessment.id == run_id, Assessment.status.in_(allowed)).values(status=to)).rowcount
-        run = s.get(Assessment, run_id)
-    if not run:
-        raise HTTPException(404, "I can't find that assessment.")
-    if not changed:
-        raise HTTPException(409, problem)
-    return run
+        changed = s.execute(update(Run).where(Run.id == run_id, Run.status == before).values(status=to)).rowcount
+        if not changed:
+            raise HTTPException(409 if s.get(Run, run_id) else 404, problem)
 
 
 def resume(run_id: str, wait: bool = False) -> None:
-    run = _move(run_id, ("interrupted", "failed"), "running", "Only a stopped assessment can be continued.")
-    state = agent.graph().get_state({"configurable": {"thread_id": run_id}})
-    events.add(run_id, "resumed")
-    # A run that reached a limit gets a fresh allowance. Everything it learned stays.
-    if state.values:
-        work(run_id, Command(update={"turns": 0, "returns": 0}, goto=state.next), wait)
+    _move(run_id, "stopped", "running", "Only a stopped run can continue.")
+    state = agent.graph().get_state(_place(run_id))
+    if state.values:  # everything it learned stays, and it gets a fresh allowance of turns
+        _start(run_id, Command(update={"turns": 0, "returns": 0}, goto=state.next), wait)
     else:
-        work(run_id, agent.start_state(run_id, run.mode, run.case), wait)
+        begin(run_id, wait)
 
 
-def submit(run_id: str) -> None:
-    run = _move(run_id, ("draft",), "pending", "Only a finished draft can go to the manager.")
-    note("Business Analyst", f"Sent “{run.result['headline']}” for approval ({run.tender_ref}).")
-
-
-def decide(run_id: str, action: str, text: str, wait: bool = False) -> None:
-    to = {"approve": "approved", "reject": "rejected", "investigate": "running"}[action]
-    run = _move(run_id, ("pending",), to, "This is not waiting for a decision.")
+def decide(run_id: str, action: str, note: str, wait: bool = False) -> None:
+    to = {"approve": "approved", "reject": "rejected", "look_again": "running"}[action]
+    _move(run_id, "waiting", to, "This run is not waiting for a decision.")
     with session() as s:
-        run = s.get(Assessment, run_id)
-        run.decisions = [*run.decisions, {"action": action, "note": text, "at": now().isoformat(), "about": run.result["headline"]}]
-    events.add(run_id, "decision", action=action, note=text)
-    done = {"approve": "Approved", "reject": "Rejected", "investigate": "Asked for more work on"}[action]
-    note("Business Manager", f"{done} “{run.result['headline']}” ({run.tender_ref}).")
-    answer = Command(resume={"action": action, "note": text})
-    if action == "investigate":
-        work(run_id, answer, wait)
+        run = s.get(Run, run_id)
+        run.decisions = [*run.decisions, {"action": action, "note": note, "at": now().isoformat()}]
+    events.add(run_id, "decision", action=action, note=note)
+    tracing.score(run_id, "your_decision", action, note)
+    answer = Command(resume={"action": action, "note": note})
+    if action == "look_again":
+        _start(run_id, answer, wait)
     else:
-        agent.graph().invoke(answer, {"configurable": {"thread_id": run_id}})
+        agent.graph().invoke(answer, _place(run_id))
 
 
-def mark_interrupted() -> int:
+def mark_stopped() -> None:
     """At startup, anything still 'running' was cut off by a restart."""
     with session() as s:
-        return s.execute(update(Assessment).where(Assessment.status == "running").values(status="interrupted")).rowcount
+        s.execute(update(Run).where(Run.status == "running").values(status="stopped", error="The server restarted during the analysis."))
 
 
 def busy() -> bool:
     return bool(_working)
-
-
-def _record(run_id: str) -> None:
-    """Keep a finished scenario run for replay. A live recording is never replaced by an offline one."""
-    with session() as s:
-        run = s.get(Assessment, run_id)
-        if not run.scenario or run.decisions or run.changes != Changes().model_dump():
-            return
-        old = s.get(Recording, run.scenario)
-        if old and old.mode == "live" and run.mode != "live":
-            return
-        data = {"events": events.after(run_id), "result": run.result, "usage": run.usage, "seconds": run.seconds, "ref": run.tender_ref, "case": run.case}
-        s.merge(Recording(scenario=run.scenario, mode=run.mode, recorded_at=now(), data=data))
