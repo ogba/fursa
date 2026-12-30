@@ -122,17 +122,7 @@ def test_each_token_is_counted_once(record, openai, analyse):  # noqa: F811
     assert (usage["input"], usage["input_cached_tokens"], sum(usage.values())) == (50, 50, 110)
 
 
-def test_a_stopped_evaluation_stays_one_trace(record, analyse, monkeypatch):
-    real_call_tool = mcp_client.call_tool
-    called_tool_names = []
-
-    def fails_once(name, arguments, tender_id):
-        called_tool_names.append(name)
-        if len(called_tool_names) == 4:
-            raise mcp_client.McpServerDown("The MCP server with the tools does not answer.")
-        return real_call_tool(name, arguments, tender_id)
-
-    monkeypatch.setattr(mcp_client, "call_tool", fails_once)
+def test_a_stopped_evaluation_stays_one_trace(record, analyse, fourth_tool_call_fails):
     evaluation_id = analyse("T-101")
     assert record.named("Evaluation")[0]["level"] == "ERROR"
     evaluation_manager.continue_evaluation(evaluation_id, wait_until_finished=True)

@@ -60,3 +60,19 @@ def analyse():
         return evaluation_id
 
     return run_agent
+
+
+@pytest.fixture
+def fourth_tool_call_fails(monkeypatch) -> list[str]:
+    """The MCP server is off for one call. Returns the names of all called tools."""
+    real_call_tool = mcp_client.call_tool
+    called_tool_names = []
+
+    def fails_once(name, arguments, tender_id):
+        called_tool_names.append(name)
+        if len(called_tool_names) == 4:
+            raise mcp_client.McpServerDown("The MCP server with the tools does not answer.")
+        return real_call_tool(name, arguments, tender_id)
+
+    monkeypatch.setattr(mcp_client, "call_tool", fails_once)
+    return called_tool_names

@@ -9,13 +9,7 @@ from fastapi import HTTPException
 from app.agent import evaluation_manager
 from app.config import settings
 from app.database import company_store, evaluation_store, event_store, tender_store
-from app.database.tables import Evaluation
 from app.documents import file_reader, tender_details
-from app.mcp import client as mcp_client
-
-
-def load_evaluation(evaluation_id: str) -> Evaluation:
-    return evaluation_store.get_evaluation(evaluation_id)
 
 
 def list_called_tools(evaluation_id: str) -> list[str]:
@@ -39,26 +33,26 @@ def list_called_tools(evaluation_id: str) -> list[str]:
     ],
 )
 def test_every_tender_gets_the_right_advice(analyse, tender_id, decision):
-    evaluation = load_evaluation(analyse(tender_id))
+    evaluation = evaluation_store.get_evaluation(analyse(tender_id))
     assert (evaluation.status, evaluation.final_recommendation["decision"]) == ("waiting", decision)
 
 
 def test_another_partner_limit_still_works(analyse, monkeypatch):
     monkeypatch.setattr(settings(), "partner_limit_pct", 35)
-    assert load_evaluation(analyse("T-102")).final_recommendation["decision"] == "bid_with_partner"
+    assert evaluation_store.get_evaluation(analyse("T-102")).final_recommendation["decision"] == "bid_with_partner"
 
 
 def test_the_partner_with_a_too_big_share_is_not_chosen(analyse):
-    result = load_evaluation(analyse("T-102")).final_recommendation
+    result = evaluation_store.get_evaluation(analyse("T-102")).final_recommendation
     assert result["partner"]["share_pct"] <= 30
     assert result["win_chance"]["win_chance_pct"] > 0
 
 
 def test_a_change_in_the_company_changes_the_advice(analyse):
-    assert load_evaluation(analyse("T-101")).final_recommendation["decision"] == "bid"
+    assert evaluation_store.get_evaluation(analyse("T-101")).final_recommendation["decision"] == "bid"
     for person in ("E04", "E05"):
         company_store.set_availability("employees", person, False)
-    second_evaluation = load_evaluation(analyse("T-101"))
+    second_evaluation = evaluation_store.get_evaluation(analyse("T-101"))
     assert second_evaluation.analysis_number == 2
     assert second_evaluation.final_recommendation["decision"] != "bid"
 
@@ -70,7 +64,7 @@ def test_your_own_file(analyse):
     assert (tender["title"], tender["agency"]) == ("Question assistant for hospital staff", "Nakheel Health Group")
     assert (tender["value"], tender["closing"]) == (2_200_000, "2027-03-14")
     assert tender_store.get_tender_file(tender_id).content == content
-    assert load_evaluation(analyse(tender_id)).final_recommendation["decision"] == "bid"
+    assert evaluation_store.get_evaluation(analyse(tender_id)).final_recommendation["decision"] == "bid"
 
 
 @pytest.mark.parametrize(
@@ -82,7 +76,9 @@ def test_your_own_file(analyse):
     ],
 )
 def test_a_file_without_enough_details_leads_to_questions(analyse, document_text):
-    evaluation = load_evaluation(analyse(tender_store.add_uploaded_tender("a.txt", document_text.encode())))
+    evaluation = evaluation_store.get_evaluation(
+        analyse(tender_store.add_uploaded_tender("a.txt", document_text.encode()))
+    )
     assert (evaluation.status, evaluation.final_recommendation["decision"]) == ("waiting", "ask_first"), (
         evaluation.error_message
     )
@@ -101,7 +97,7 @@ def test_bad_files_get_a_clear_message(name, content):
 def test_agree_and_disagree_are_final(analyse):
     evaluation_id = analyse("T-101")
     evaluation_manager.apply_manager_decision(evaluation_id, "approve", "Good")
-    assert load_evaluation(evaluation_id).status == "approved"
+    assert evaluation_store.get_evaluation(evaluation_id).status == "approved"
     with pytest.raises(HTTPException):
         evaluation_manager.apply_manager_decision(evaluation_id, "reject", "Changed my mind")
 
@@ -113,26 +109,15 @@ def test_look_again_makes_the_agent_work_more(analyse):
         evaluation_id, "look_again", "How can a bidder use a partner?", wait_until_finished=True
     )
     assert list_called_tools(evaluation_id)[call_count_before:] == ["search_rules", "compare_ways_to_deliver"]
-    assert load_evaluation(evaluation_id).status == "waiting"
+    assert evaluation_store.get_evaluation(evaluation_id).status == "waiting"
 
 
-def test_it_continues_where_it_stopped(analyse, monkeypatch):
-    real_call_tool = mcp_client.call_tool
-    called_tool_names = []
-
-    def fails_once(name, arguments, tender_id):
-        """Works like the real function, but the fourth call fails."""
-        called_tool_names.append(name)
-        if len(called_tool_names) == 4:
-            raise mcp_client.McpServerDown("The MCP server with the tools does not answer.")
-        return real_call_tool(name, arguments, tender_id)
-
-    monkeypatch.setattr(mcp_client, "call_tool", fails_once)
+def test_it_continues_where_it_stopped(analyse, fourth_tool_call_fails):
     evaluation_id = analyse("T-101")
-    assert load_evaluation(evaluation_id).status == "stopped"
+    assert evaluation_store.get_evaluation(evaluation_id).status == "stopped"
     evaluation_manager.continue_evaluation(evaluation_id, wait_until_finished=True)
-    assert load_evaluation(evaluation_id).status == "waiting"
-    assert called_tool_names.count("read_tender") == 1  # the finished steps are not done again
+    assert evaluation_store.get_evaluation(evaluation_id).status == "waiting"
+    assert fourth_tool_call_fails.count("read_tender") == 1  # the finished steps are not done again
 
 
 def test_continue_works_after_many_failures(analyse, monkeypatch):
@@ -151,20 +136,23 @@ def test_continue_works_after_many_failures(analyse, monkeypatch):
         )
         for _ in range(3):
             evaluation_manager.continue_evaluation(evaluation_id, wait_until_finished=True)
-            assert (load_evaluation(evaluation_id).status, load_evaluation(evaluation_id).error_message) == (
+            assert (
+                evaluation_store.get_evaluation(evaluation_id).status,
+                evaluation_store.get_evaluation(evaluation_id).error_message,
+            ) == (
                 "stopped",
                 "I can't reach OpenAI.",
             )
     evaluation_manager.continue_evaluation(evaluation_id, wait_until_finished=True)
-    assert load_evaluation(evaluation_id).status == "waiting"
+    assert evaluation_store.get_evaluation(evaluation_id).status == "waiting"
 
 
 def test_a_restart_marks_working_runs_as_stopped():
     evaluation_id = evaluation_manager.create_evaluation("T-101", "offline")
     evaluation_store.mark_interrupted_evaluations_as_stopped()
-    assert load_evaluation(evaluation_id).status == "stopped"
+    assert evaluation_store.get_evaluation(evaluation_id).status == "stopped"
     evaluation_manager.continue_evaluation(evaluation_id, wait_until_finished=True)
-    assert load_evaluation(evaluation_id).status == "waiting"
+    assert evaluation_store.get_evaluation(evaluation_id).status == "waiting"
 
 
 def test_the_agent_reads_what_is_in_the_file():

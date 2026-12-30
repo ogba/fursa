@@ -4,8 +4,11 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import SecretStr
 
 from app import main, setup
+from app.agent import card_reader
+from app.config import settings
 from app.mcp import tools
 from app.mcp.tool_inputs import RoleMonths
 
@@ -42,6 +45,17 @@ def test_your_own_file(web):
     assert web.get("/api/tenders/MY-1").json()["requirements"][0]["id"] == "M1"
     file = web.get("/api/tenders/MY-1/file")
     assert file.content.startswith(b"%PDF") and file.headers["content-type"] == "application/pdf"
+    assert web.post("/api/tenders", files={"file": ("a.docx", b"x" * 200)}).status_code == 422
+
+
+def test_the_ai_model_reads_the_card_of_an_upload(web, monkeypatch):
+    """Only details that are really in the document are kept."""
+    monkeypatch.setattr(settings(), "openai_api_key", SecretStr("test"))
+    monkeypatch.setattr(card_reader, "read_tender_card", lambda text: {"title": "Purple bridge", "agency": "Wrong"})
+    text = "A tender\nAn agency\nWe need a Purple bridge very soon, and it must be strong enough for heavy trucks. " * 2
+    tender_id = web.post("/api/tenders", files={"file": ("a.txt", text.encode())}).json()["id"]
+    tender = web.get(f"/api/tenders/{tender_id}").json()
+    assert (tender["title"], tender["agency"]) == ("Purple bridge", "An agency")
     assert web.post("/api/tenders", files={"file": ("a.docx", b"x" * 200)}).status_code == 422
 
 
