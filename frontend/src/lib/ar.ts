@@ -501,7 +501,7 @@ export default {
     "يعرف الوكيل هذه المنافسة وتحليلها. ويستخدم الأدوات التي يحتاجها سؤالك فقط.",
   "The recommendation stays the same. Check important answers.": "تبقى التوصية كما هي. تحقق من الإجابات المهمة.",
   "How the agent found this": "كيف وصل الوكيل إلى هذا",
-  "Tools: {n}": "الأدوات: {n}",
+  "Text to copy": "نص للنسخ",
   "No tool needed": "دون أداة",
   Trace: "السجل",
   "Chat with the agent": "تحدث مع الوكيل",

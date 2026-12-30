@@ -171,6 +171,41 @@
   padding-inline-end: calc(var(--chat-width) + 1.5rem);
 }
 
+/* The chat: a light moves over the words while the agent works, and a new answer appears part by part */
+.chat-shimmer {
+  color: transparent;
+  background: linear-gradient(90deg, var(--muted-foreground) 35%, var(--foreground) 50%, var(--muted-foreground) 65%)
+    0 0 / 250% 100%;
+  background-clip: text;
+  animation: chat-shimmer 1.8s linear infinite;
+}
+@keyframes chat-shimmer {
+  from {
+    background-position: 125% 0;
+  }
+  to {
+    background-position: -25% 0;
+  }
+}
+.chat-reveal > * {
+  animation: chat-reveal 0.35s ease-out both;
+}
+.chat-reveal > :nth-child(2) {
+  animation-delay: 0.08s;
+}
+.chat-reveal > :nth-child(3) {
+  animation-delay: 0.16s;
+}
+.chat-reveal > :nth-child(n + 4) {
+  animation-delay: 0.24s;
+}
+@keyframes chat-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
 /* The PDF viewer: real text lies on top of the drawing, so people can select it */
 .pdf-page canvas {
   display: block;
@@ -239,7 +274,12 @@
   ::before,
   ::after {
     animation-duration: 0.01ms !important;
+    animation-delay: 0s !important;
     transition-duration: 0.01ms !important;
+  }
+  .chat-shimmer {
+    color: var(--muted-foreground);
+    background: none;
   }
 }
 
