@@ -1,8 +1,12 @@
 import { ExternalLink, Quote } from "lucide-react";
 import { day, pct, t, tx } from "../i18n";
-import { Empty, Note, Own } from "../ui";
+import { Empty, Note, Own, StateIcon } from "../ui";
 import * as words from "../words";
 import type { View } from "./Workspace";
+
+/** The papers of article 13 that the company profile records. */
+const PAPERS = ["Commercial Registration", "Zakat Certificate", "GOSI Certificate", "Nitaqat Certificate"];
+const today = new Date().toISOString().slice(0, 10);
 
 export default function Regulations({ tender, run, round }: View) {
   const { facts, result } = round, law = run?.law ?? tender.law, published = run?.published ?? tender.published;
@@ -18,7 +22,10 @@ export default function Regulations({ tender, run, round }: View) {
         <h2><Own>{tx(a.name)}</Own> · {t("Article {n}", { n: a.number })}</h2>
         <h3><Quote size={15} aria-hidden /> {t("The law's own words")}</h3><blockquote dir="auto" lang="ar">{c.quote}</blockquote>
         <p className="quiet">{t("Compared word for word with the official text.")} <a href={a.url} target="_blank" rel="noreferrer">{t("Open the official source")} <ExternalLink size={13} aria-hidden /></a></p>
-        <h3>{t("What the agent says about it")}</h3><p dir="auto">{words.agentText(c.why)}</p>
+        <h3>{t("Why it matters")}</h3><p dir="auto">{words.agentText(c.why)}</p>
+        {c.article_id === "regulations-2019-13" && <><h3>{t("What it means for this tender")}</h3><p>{t("Every bidder must show these papers, and they must be valid when the offers are opened:")}</p>
+          <ul className="why">{PAPERS.map((paper) => { const held = run.certifications.find((x: any) => x.name === paper), ok = held && held.valid_until >= today; return <li key={paper}><StateIcon state={ok ? "done" : "failed"} /><span>{tx(paper)}: {ok ? t("Valid until {date}", { date: day(held.valid_until) }) : held ? t("Expired on {date}", { date: day(held.valid_until) }) : t("We don't have it")}</span></li>; })}</ul>
+          <p className="quiet">{t("Some bidders need more papers, such as a chamber of commerce membership. Our profile does not record them, so check them yourself.")}</p></>}
         {limit?.legal_basis.article_id === c.article_id && <><h3>{t("What it means for this tender")}</h3>
           <p>{law === "2019" ? t("One partner may do up to {limit} of the contract. The agency must approve the partner first.", { limit: pct(limit.legal_limit_pct) })
             : t("All partners together may do up to {limit} of the contract. The agency must approve them first.", { limit: pct(limit.legal_limit_pct) })}</p></>}

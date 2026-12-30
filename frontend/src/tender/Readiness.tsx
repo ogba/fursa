@@ -27,7 +27,7 @@ export function NeedsTable({ needs, answers, facts }: { needs: any[]; answers: a
     <tbody>{needs.map((q) => {
       const rows = facts.checks.filter((c) => c.requirement === q.id).flatMap(checkRows), a = answers.find((x) => x.id === q.id);
       const cell = (pick: "need" | "have") => rows.length ? <ul className="cells">{rows.map((r, i) => <li key={i} className={pick === "have" && !r.ok ? "short" : ""}><Own>{r[pick]}</Own></li>)}</ul> : <span className="quiet">{t("Not checked")}</span>;
-      return <tr key={q.id}><td data-label={t("Requirement")}><b><Own>{q.id}.</Own></b> <span dir="auto">{q.text}</span></td><td data-label={t("Needed")}>{cell("need")}</td><td data-label={t("We have")}>{cell("have")}</td>
+      return <tr key={q.id}><td data-label={t("Requirement")}><b>{q.id}</b><div dir="auto">{q.text}</div></td><td data-label={t("Needed")}>{cell("need")}</td><td data-label={t("We have")}>{cell("have")}</td>
         <td data-label={t("Status")}>{a ? <Answer is={a.status} /> : rows.length ? <StateBadge state={rows.every((r) => r.ok) ? "done" : "attention"} /> : <StateBadge state="pending" />}</td></tr>;
     })}</tbody></table>;
 }
@@ -38,9 +38,9 @@ function Gap({ answer, text, facts, partner }: { answer: any; text: string; fact
   const covered = answer.status === "met_by_partner", unclear = answer.status === "unclear";
   return <section className="card gap"><h2>{t("Gap in {id}", { id: answer.id })} <Answer is={answer.status} /></h2>
     <dl>
-      <dt>{t("What is missing")}</dt><dd>{unclear ? <><span dir="auto">{text}</span><br />{t("This text is not clear enough to check.")}</> : list(missing.map((m) => `${m.need} (${m.have})`))}</dd>
+      <dt>{t("What is missing")}</dt><dd>{unclear ? <><div dir="auto">{text}</div>{t("This text is not clear enough to check.")}</> : list(missing.map((m) => `${m.need} (${m.have})`))}</dd>
       <dt>{t("Why it matters")}</dt><dd>{t("The tender lists this as mandatory. A bid that misses it can be excluded.")}</dd>
-      <dt>{t("Can a partner help?")}</dt><dd>{!search ? t("No partner search was done for this.") : !search.partners.length ? t("No partner has this.")
+      <dt>{t("Can a partner help?")}</dt><dd>{!search ? t("No partner search was done for this.") : !search.partners.length ? t("No partner has all of this.")
         : <ul className="why">{search.partners.map((p: any) => <li key={p.partner_id}><StateIcon state={p.usable ? "done" : "failed"} /><span><b><Own>{p.name}</Own></b>: {partnerVerdict(p, search)}</span></li>)}</ul>}</dd>
       <dt>{t("What to do")}</dt><dd>{covered && partner ? t("Agree terms with {name}, and ask the agency for written approval.", { name: partner.name })
         : unclear ? t("Ask the agency what this means.") : t("Don't bid on this tender. Decide if this ability is worth building for later.")}</dd>

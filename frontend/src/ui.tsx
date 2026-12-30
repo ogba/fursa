@@ -19,9 +19,10 @@ export function Badge({ state, tone, children }: { state: State; tone?: Tone; ch
   const [Icon, usual] = STATES[state];
   return <span className={`badge ${tone ?? usual}`}><Icon size={14} aria-hidden className={state === "active" ? "spin" : ""} />{children}</span>;
 }
-export const StateIcon = ({ state }: { state: State }) => { const [Icon, tone] = STATES[state]; return <span className={`state ${tone}`}><Icon size={15} strokeWidth={2.5} aria-hidden className={state === "active" ? "spin" : ""} /></span>; };
+/** The word is hidden but read aloud. Use "plain" where the word is already on the screen. */
+export const StateIcon = ({ state, plain }: { state: State; plain?: boolean }) => { const [Icon, tone] = STATES[state]; return <span className={`state ${tone}`}><Icon size={15} strokeWidth={2.5} aria-hidden className={state === "active" ? "spin" : ""} />{!plain && <span className="sr">{stateName(state)}: </span>}</span>; };
 export const StateBadge = ({ state }: { state: State }) => <Badge state={state}>{stateName(state)}</Badge>;
-export const Status = ({ is }: { is: string }) => <Badge state={STATUS[is]} tone={is === "draft" ? "info" : undefined}>{words.status(is)}</Badge>;
+export const Status = ({ is, advice }: { is: string; advice?: string | null }) => <Badge state={STATUS[is]} tone={is === "draft" ? "info" : undefined}>{words.status(is, advice)}</Badge>;
 export const Answer = ({ is }: { is: string }) => <Badge state={ANSWER[is]} tone={is === "met_by_partner" ? "info" : undefined}>{words.answer(is)}</Badge>;
 export const Verdict = ({ is }: { is?: string | null }) => is ? <b className={`verdict ${is}`}>{words.decision(is)}</b> : <span className="quiet">{t("Not yet")}</span>;
 
@@ -37,7 +38,7 @@ export const Agency = ({ of }: { of: Parameters<typeof words.agencyOf>[0] }) => 
 export const Problem = ({ text }: { text: string }) => text ? <p className="notice bad" role="alert"><AlertTriangle size={18} aria-hidden /><span>{tx(text)}</span></p> : null;
 export const Note = ({ children, tone = "info" }: { children: ReactNode; tone?: Tone }) => <div className={`notice ${tone}`}><Info size={18} aria-hidden /><div>{children}</div></div>;
 export const Loading = () => <p className="quiet loading" role="status"><Loader size={16} className="spin" aria-hidden /> {t("Loading…")}</p>;
-export const Empty = ({ title, children }: { title: string; children?: ReactNode }) => <div className="empty"><h3>{title}</h3>{children}</div>;
+export const Empty = ({ title, children }: { title: string; children?: ReactNode }) => <div className="empty"><h2>{title}</h2>{children}</div>;
 
 /** Where a text comes from: real, simulated, or uploaded. */
 export const Source = ({ of }: { of: "real" | "simulated" | "uploaded" | "what-if" }) =>
@@ -47,11 +48,16 @@ export const Source = ({ of }: { of: "real" | "simulated" | "uploaded" | "what-i
 export const Tip = ({ label, children }: { label: string; children: ReactNode }) => <details className="tip"><summary aria-label={label}>?</summary><span>{children}</span></details>;
 
 export function Title({ children, note, side, crumbs = [] }: { children: ReactNode; note?: ReactNode; side?: ReactNode; crumbs?: [string, string][] }) {
+  const head = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { const name = head.current?.textContent; document.title = `${name} · ${t("Fursa")}`; });  // the browser tab names the page
   return <header className="title">
     {crumbs.length > 0 && <nav className="crumbs" aria-label={t("You are here")}>{crumbs.map(([name, href]) => <span key={href}><a href={href}>{name}</a><ChevronRight size={14} aria-hidden className="turn" /></span>)}</nav>}
-    <div className="titlerow"><div><h1>{children}</h1>{note && <div className="lead">{note}</div>}</div>{side && <div className="side">{side}</div>}</div>
+    <div className="titlerow"><div><h1 ref={head}>{children}</h1>{note && <div className="lead">{note}</div>}</div>{side && <div className="side">{side}</div>}</div>
   </header>;
 }
+
+/** A page or a record that does not exist. */
+export const NotFound = ({ text }: { text: string }) => <><Title>{t("Page not found")}</Title><Problem text={text} /><p><a className="button main" href="#/">{t("Go to the overview")}</a></p></>;
 
 export function Dialog({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
   const box = useRef<HTMLDialogElement>(null);

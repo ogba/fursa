@@ -1,20 +1,24 @@
 import { Search } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useData } from "../api";
 import { day, num, t, type Text } from "../i18n";
 import type { App } from "../main";
 import { Agency, Badge, Empty, Loading, Problem, Source, Status, TenderName, Tip, Title } from "../ui";
 import * as words from "../words";
 
-const VIEWS: [string, Text][] = [["match", "Matches our work"], ["documents", "Ready to analyze"], ["hidden", "Matches us, filed elsewhere"], ["evaluated", "Already evaluated"], ["all", "All tenders"]];
+const VIEWS: [string, Text][] = [["match", "Matches our work"], ["documents", "Has documents"], ["hidden", "Matches us, filed elsewhere"], ["evaluated", "Already evaluated"], ["all", "All tenders"]];
 
 export default function Explore({ start, app }: { start: string; app: App }) {
-  const [typed, setTyped] = useState("");
-  const [q, setQ] = useState("");
-  const [field, setField] = useState("");
-  const [view, setView] = useState(VIEWS.some(([v]) => v === start) ? start : "match");
-  const [sort, setSort] = useState("newest");
-  const [page, setPage] = useState(1);
+  const asked = new URLSearchParams(start);  // "?all", or everything after a search, so Back returns to the same list
+  const first = asked.get("view") ?? start;
+  const [typed, setTyped] = useState(asked.get("q") ?? "");
+  const [q, setQ] = useState(typed);
+  const [field, setField] = useState(asked.get("sector") ?? "");
+  const [view, setView] = useState(VIEWS.some(([v]) => v === first) ? first : "match");
+  const [sort, setSort] = useState(asked.get("sort") ?? "newest");
+  const [page, setPage] = useState(Math.max(1, Number(asked.get("page")) || 1));
+  useEffect(() => history.replaceState(null, "", `#/tenders?${new URLSearchParams({ view, q, sector: field, sort, page: String(page) })}`), [view, q, field, sort, page]);
+  const turn = (to: number) => { setPage(to); scrollTo(0, 0); };
   const params = new URLSearchParams({ q, sector: field, sort, page: String(page), ...(view !== "all" && { [view]: "true" }) });
   const { data, error } = useData(`/tenders?${params}`);
   const pages = Math.max(1, Math.ceil((data?.total ?? 0) / 20));
@@ -47,10 +51,10 @@ export default function Explore({ start, app }: { start: string; app: App }) {
           <td data-label={t("Sector")}>{words.sector(x.sector)}</td>
           <td data-label={t("Match")}><Badge state={level === "good" ? "done" : level === "some" ? "attention" : "skipped"}>{words.matchName(level)}</Badge></td>
           <td data-label={t("Published")} className="nowrap">{day(x.published)}</td>
-          <td data-label={t("Evaluation")}>{x.latest ? <Status is={x.latest.status} /> : <span className="quiet">{x.has_documents ? t("Ready to analyze") : t("Not analyzed yet")}</span>}</td>
+          <td data-label={t("Evaluation")}>{x.latest ? <Status is={x.latest.status} advice={x.latest.decision} /> : <span className="quiet">{x.has_documents ? t("Ready to analyze") : t("Not analyzed yet")}</span>}</td>
           <td><a className="button small" href={`#/tenders/${x.ref}`}>{x.latest ? t("Open") : t("View")}<span className="sr"> {x.ref}</span></a></td></tr>; })}</tbody></table>
-      <div className="pager"><button disabled={page < 2} onClick={() => setPage(page - 1)}>{t("Previous")}</button><span>{t("Page {n} of {all}. Tenders: {total}.", { n: num(page), all: num(pages), total: num(data.total) })}</span>
-        <button disabled={page >= pages} onClick={() => setPage(page + 1)}>{t("Next")}</button></div>
+      <div className="pager"><button disabled={page < 2} onClick={() => turn(page - 1)}>{t("Previous")}</button><span>{t("Page {n} of {all}. Tenders: {total}.", { n: num(page), all: num(pages), total: num(data.total) })}</span>
+        <button disabled={page >= pages} onClick={() => turn(page + 1)}>{t("Next")}</button></div>
       <p className="quiet">{t("The public list does not give closing dates. Check them on Etimad.")}</p>
     </>}
   </>;

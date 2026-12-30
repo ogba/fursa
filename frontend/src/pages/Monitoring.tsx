@@ -13,7 +13,7 @@ export default function Monitoring(_: { app: App }) {
   if (!d) return error ? <Problem text={error} /> : <Loading />;
   const m = d.model, r = d.runs;
   return <>
-    <Title note={t("For the technical team: is the app healthy, is the sector model still accurate, and what does it cost?")}>{t("System monitoring")}</Title>
+    <Title crumbs={[[t("Settings"), "#/settings"]]} note={t("For the technical team: is the app healthy, is the sector model still accurate, and what does it cost?")}>{t("System monitoring")}</Title>
     <section className="card"><h2>{t("Services")}</h2><ul className="services">{health && Object.entries<string>(health).map(([name, value]) => <li key={name}><b>{tx(name)}</b> <Badge state={value === "ok" ? "done" : "attention"}>{tx(value)}</Badge></li>)}</ul></section>
     <section className="card"><h2>{t("Sector model on new tenders")}</h2>
       <p>{t("It learned from {n} older tenders. Each row is a later group it had never seen. The simple guess always picks the most common sector.", { n: num(m.trained_on) })}</p>

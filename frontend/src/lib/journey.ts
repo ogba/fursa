@@ -141,7 +141,7 @@ function buildSteps(s: Subject, facts: Facts, current: string[], goodFit: number
     ...(!searches.length ? unused(!hasNeeds && t("The tender doesn't say what is needed."), t("We have no gap to fill."))
       : { state: (chosen || (!finished && someone) ? "done" : finished || !someone ? (finished ? "failed" : "attention") : "done") as State,
         line: chosen ? chosen.name : someone ? t("Possible partners found") : t("No partner may cover the gap"),
-        findings: searches.flatMap(([id, r]) => r.partners.length ? r.partners.map((p: any) => ({ ok: p.usable, text: `${own(id)} · ${own(p.name)} · ${partnerVerdict(p, r)}` })) : [{ ok: false, text: `${own(id)} · ${t("No partner has this.")}` }]) }),
+        findings: searches.flatMap(([id, r]) => r.partners.length ? r.partners.map((p: any) => ({ ok: p.usable, text: `${own(id)} · ${own(p.name)} · ${partnerVerdict(p, r)}` })) : [{ ok: false, text: `${own(id)} · ${t("No partner has all of this.")}` }]) }),
     next: chosen ? t("Agree terms, and ask the agency for written approval.") : !hasNeeds ? askFor : finished && !searches.length ? t("Nothing more to do here.") : searches.length && !someone ? t("Without this requirement we can't bid.") : t("Include the partner's share in the costs."),
   };
   const money = result ? result.finance : facts.options[0];
@@ -171,14 +171,14 @@ function buildSteps(s: Subject, facts: Facts, current: string[], goodFit: number
   };
   const lastDecision = s.decisions?.at(-1);
   const managerState: Partial<Step> = status === "pending" ? { state: "waiting", line: t("Waiting for a decision") }
-    : status === "approved" ? { state: "done", line: t("Approved") } : status === "rejected" ? { state: "failed", line: t("Rejected"), label: t("Done") }
+    : status === "approved" ? { state: "done", line: words.status(status, result?.decision) } : status === "rejected" ? { state: "failed", line: t("Rejected"), label: t("Done") }
       : status === "investigated" ? { state: "done", line: t("Asked for more investigation") } : status === "draft" ? { state: "pending", line: t("Not sent yet") } : { state: "pending", line: "" };
   const decided = status === "approved" || status === "rejected";
   const manager: Step = {
     id: "manager", phase: 4, title: t("Manager decision"), needs: ["recommendation"], tab: "summary",
     what: t("A person approves, rejects, or asks for more investigation."), why: t("Fursa advises. Only a person can commit the company."),
     state: "pending", line: "", ...managerState, findings: decided && lastDecision ? [{ ok: status === "approved", text: `${day(lastDecision.at)}${lastDecision.note ? ` · ${lastDecision.note}` : ""}` }] : [],
-    next: status === "approved" ? t("The team prepares the bid. Fursa does not send anything to Etimad.") : status === "rejected" ? t("The file is closed. You can run a new analysis if something changes.") : t("The final report follows the decision."),
+    next: status === "approved" && result?.decision === "no_bid" ? t("We don't bid. The file is closed.") : status === "approved" && result?.decision === "need_info" ? t("Send the questions through Etimad. Fursa does not send them.") : status === "approved" ? t("The team prepares the bid. Fursa does not send anything to Etimad.") : status === "rejected" ? t("The file is closed. You can run a new analysis if something changes.") : t("The final report follows the decision."),
   };
   const report: Step = {
     id: "report", phase: 4, title: t("Final report"), needs: ["manager"], tab: "history",

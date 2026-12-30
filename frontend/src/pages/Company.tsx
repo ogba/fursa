@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, useAction, useData } from "../api";
 import { day, list, num, pct, t, tx, type Text } from "../i18n";
 import type { App } from "../main";
@@ -71,11 +71,16 @@ function Rows({ kind, rows, fields, prefix, can, editing, setEditing, reload }: 
   const next = `${prefix}${Math.max(0, ...rows.map((r) => Number(String(r.id ?? "").slice(1)) || 0)) + 1}`;
   const blank = { id: next, ...Object.fromEntries(fields.map(([k, , type]) => [k, type === "yes" ? true : type === "list" ? [] : type === "team" ? {} : type === "number" ? 0 : ""])) };
   const all = editing === `${kind}/${next}` ? [...rows, blank] : rows;
-  return <><table className="rows"><thead><tr>{fields.map(([k, label]) => <th key={k}>{t(label)}</th>)}{can && <th><span className="sr">{t("Edit")}</span></th>}</tr></thead>
+  const box = useRef<HTMLDivElement>(null), last = useRef("");
+  useEffect(() => {  // the keyboard goes into the form, and back to its button afterwards
+    if (editing.startsWith(`${kind}/`)) { last.current = editing; box.current?.querySelector<HTMLElement>(".editform input")?.focus(); }
+    else if (last.current) { if (!editing) (box.current?.querySelector<HTMLElement>(`[data-key="${last.current}"]`) ?? box.current?.querySelector<HTMLElement>(":scope > button"))?.focus(); last.current = ""; }
+  }, [editing, kind]);
+  return <div ref={box}><table className="rows"><thead><tr>{fields.map(([k, label]) => <th key={k}>{t(label)}</th>)}{can && <th><span className="sr">{t("Edit")}</span></th>}</tr></thead>
     <tbody>{all.map((row) => { const key = `${kind}/${row.id ?? kind}`; return editing === key
       ? <tr key={key} className="editing"><td colSpan={fields.length + 1}><EditForm path={key} row={row} fields={fields} canDelete={Boolean(prefix) && row !== blank} close={(changed) => { setEditing(""); if (changed) reload(); }} /></td></tr>
-      : <tr key={key}>{fields.map(([k, label, type]) => <td key={k} data-label={t(label)}><Own>{show(row[k], type)}</Own></td>)}{can && <td><button className="link" onClick={() => setEditing(key)}>{t("Edit")}<span className="sr"> {row.name}</span></button></td>}</tr>; })}</tbody></table>
-    {can && prefix && <button onClick={() => setEditing(`${kind}/${next}`)}>{t("Add")}</button>}</>;
+      : <tr key={key}>{fields.map(([k, label, type]) => <td key={k} data-label={t(label)}><Own>{show(row[k], type)}</Own></td>)}{can && <td><button className="link" data-key={key} onClick={() => setEditing(key)}>{t("Edit")}<span className="sr"> {row.name}</span></button></td>}</tr>; })}</tbody></table>
+    {can && prefix && <button onClick={() => setEditing(`${kind}/${next}`)}>{t("Add")}</button>}</div>;
 }
 
 function EditForm({ path, row, fields, canDelete, close }: { path: string; row: any; fields: Field[]; canDelete: boolean; close: (changed: boolean) => void }) {

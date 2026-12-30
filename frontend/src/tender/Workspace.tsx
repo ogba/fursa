@@ -5,7 +5,7 @@ import { day, t } from "../i18n";
 import type { Event } from "../lib/facts";
 import { buildRounds, stages, type Round } from "../lib/journey";
 import type { App } from "../main";
-import { Agency, Empty, Loading, Problem, Source, StateIcon, Status, TenderName, Title, Verdict } from "../ui";
+import { Agency, Empty, Loading, NotFound, Note, Problem, Source, StateIcon, Status, TenderName, Title, Verdict } from "../ui";
 import * as words from "../words";
 import Finances from "./Finances";
 import History from "./History";
@@ -21,8 +21,9 @@ export type View = { tender: any; run: any; events: Event[]; rounds: Round[]; ro
 
 export default function Workspace({ id, tab, query, app, changed }: { id: string; tab: string; query: string; app: App; changed: () => void }) {
   const { data: tender, error, reload, setData } = useData(`/tenders/${id}`);
-  const runId = new URLSearchParams(query).get("v") || tender?.assessments[0]?.id || "";
-  if (!tender) return error ? <><Problem text={error} /><p><a href="#/tenders">{t("Back to all tenders")}</a></p></> : <Loading />;
+  const runs = tender?.assessments ?? [], real = runs.find((r: any) => !r.changed) ?? runs[0];  // a what-if test never opens by itself
+  const runId = new URLSearchParams(query).get("v") || real?.id || "";
+  if (!tender) return error ? <NotFound text={error} /> : <Loading />;
   return <Inside key={runId} runId={runId} tender={tender} setTender={setData} tab={tab || "summary"} app={app} changed={() => { changed(); reload(); }} />;
 }
 
@@ -31,7 +32,8 @@ function Inside({ runId, tender, setTender, tab, app, changed }: { runId: string
   const action = useAction();
   const [seen, setSeen] = useState("");
   useEffect(() => { if (run && run.status !== seen) { if (seen) changed(); setSeen(run.status); } }, [run?.status]);  // keep the menu and the version list fresh
-  if (runId && (!run || !loaded && run.status !== "running")) return error ? <Problem text={error} /> : <Loading />;
+  if (runId && (!run || !loaded && run.status !== "running")) return error ? <NotFound text={error} /> : <Loading />;
+  if (run && run.ref !== tender.ref) return <NotFound text={t("This version belongs to another tender.")} />;
 
   const subject = run ? { ...tender, ...run, published: run.published } : tender;
   const rounds = buildRounds(subject, events, app.goodFit);
@@ -56,14 +58,22 @@ function Inside({ runId, tender, setTender, tab, app, changed }: { runId: string
     <Title crumbs={[[t("Explore tenders"), "#/tenders"]]}
       note={<><p><Agency of={tender} /></p><p className="facts"><span>{t("Number {ref}", { ref: tender.ref })}</span><span>{t("Published {date}", { date: day(tender.published) })}</span>
         <span>{words.sector(tender.sector)}</span>{run && <span>{t("Version {n}", { n: run.version })}</span>}{run?.sample && <span>{t("Sample")}</span>}</p></>}
-      side={<><div className="tags">{run ? <Status is={run.status} /> : <span className="quiet">{t("Not analyzed yet")}</span>}{result && <Verdict is={result.decision} />}</div>{open[0] !== "summary" && <Next {...view} />}</>}>
+      side={<><div className="tags">{run ? <Status is={run.status} advice={run.decision} /> : <span className="quiet">{t("Not analyzed yet")}</span>}{result && <Verdict is={result.decision} />}</div>{open[0] !== "summary" && <Next {...view} />}</>}>
       <TenderName of={tender} />
     </Title>
     <Problem text={action.error} />
+    {run && <TestNote run={run} />}
     {run && <ol className="stages" aria-label={t("Progress")}>{stages(round.steps).map((s) => <li key={s.name} className={s.state}><StateIcon state={s.state} /><span>{s.name}</span></li>)}</ol>}
     <nav className="tabs" aria-label={t("About this tender")}>{tabs.map(([key, name]) => <a key={key} href={link(key)} aria-current={open[0] === key ? "page" : undefined}>{name}</a>)}</nav>
     <section className="tab" key={open[0]}>{open[2]()}</section>
   </>;
+}
+
+/** A what-if version must never look like a real answer. */
+export function TestNote({ run }: { run: any }) {
+  if (!run.changed) return null;
+  const real = run.versions.findLast((v: any) => !v.changed);
+  return <Note tone="warn"><b>{t("This is a what-if test, not a real answer.")}</b> {words.changes(run.changes, run.partner_names)}. {real && <a href={`#/tenders/${run.ref}/summary?v=${real.id}`}>{t("Open the real version")}</a>}</Note>;
 }
 
 /** The one thing to do next. */
@@ -71,6 +81,7 @@ function Next({ tender, run, app, busy, send, link }: View) {
   const { role, setRole } = app;
   const asAnalyst = <button onClick={() => setRole("analyst")}>{t("Switch to the analyst view")}</button>;
   if (!run) return role === "analyst" ? <StartButton body={{ ref: tender.ref }} app={app} /> : asAnalyst;
+  if (run.status === "draft" && run.changed) return null;
   if (run.status === "draft") return role === "analyst" ? <button className="main" disabled={busy} onClick={() => send("submit")}>{t("Send to the manager")}</button> : asAnalyst;
   if (run.status === "pending") return role === "manager" ? <a className="button main" href={link("summary")} onClick={() => setTimeout(() => document.getElementById("decide")?.scrollIntoView({ behavior: "smooth" }), 50)}>{t("Make your decision")}</a>
     : <button onClick={() => setRole("manager")}>{t("Switch to the manager view")}</button>;
@@ -83,7 +94,7 @@ function Next({ tender, run, app, busy, send, link }: View) {
 export function OldLink({ id }: { id: string }) {
   const { data, error } = useData(id && `/assessments/${id}`);
   useEffect(() => { if (!id) location.replace("#/evaluations"); else if (data) location.replace(`#/tenders/${data.ref}/summary?v=${id}`); }, [id, data]);
-  return error ? <Problem text={error} /> : <Loading />;
+  return error ? <NotFound text={error} /> : <Loading />;
 }
 
 export function Listing({ tender }: { tender: any }) {

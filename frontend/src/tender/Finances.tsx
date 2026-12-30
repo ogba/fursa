@@ -14,7 +14,8 @@ export default function Finances({ run, round }: View) {
   const answers = [
     { ok: money.profit > 0, text: money.profit > 0 ? t("Yes, it makes a profit of {profit}.", { profit: sar(money.profit) }) : t("No, it would lose {loss}.", { loss: sar(-money.profit) }), ask: t("Does it make money?") },
     { ok: money.meets_policy, text: money.meets_policy ? t("Yes, {margin} is above our minimum of {minimum}.", { margin: pct(money.margin_pct), minimum: pct(money.minimum_margin_pct) }) : t("No, {margin} is below our minimum of {minimum}.", { margin: pct(money.margin_pct), minimum: pct(money.minimum_margin_pct) }), ask: t("Is the margin good enough?") },
-    ...(facts.options.length > 1 ? [{ ok: best.meets_policy, text: `${tx(best.delivery_name)} (${pct(best.margin_pct)})`, ask: t("Which way of delivering is best?") }] : []),
+    ...(facts.options.length > 1 ? [{ ok: best.delivery_option !== money.delivery_option ? null : best.meets_policy, text: best.delivery_option === money.delivery_option ? `${tx(best.delivery_name)} (${pct(best.margin_pct)})`
+      : t("{best} would give {a}. The recommendation uses {used} with {b}. Compare them before you price the bid.", { best: tx(best.delivery_name), a: pct(best.margin_pct), used: tx(money.delivery_name), b: pct(money.margin_pct) }), ask: t("Which way of delivering is best?") }] : []),
     ...(!money.meets_policy && money.price_for_minimum_margin ? [{ ok: null, text: sar(money.price_for_minimum_margin), ask: t("What is the lowest price that works?") }] : []),
   ];
   return <>
@@ -28,7 +29,7 @@ export default function Finances({ run, round }: View) {
         <li>{t("The contract value and the team size come from the tender document.")}</li>
         <li>{t("Way to deliver: {name}.", { name: tx(money.delivery_name) })}</li>
         <li>{t("Salaries are the monthly costs in the company profile.")}</li>
-        <li>{t("Overhead {a} of the team cost, reserve {b}, bank guarantee {c} of the contract.", { a: pct(p.overhead_pct), b: pct(p.contingency_pct), c: pct(p.guarantee_pct) })}</li>
+        <li>{t("Overhead: {a} of the team cost. Reserve for surprises: {b} of the team and other project costs. Bank guarantee: {c} of the contract.", { a: pct(p.overhead_pct), b: pct(p.contingency_pct), c: pct(p.guarantee_pct) })}</li>
         {p.cost_increase_pct !== 0 && <li>{t("Costs changed by {n}.", { n: pct(p.cost_increase_pct) })}</li>}
         {result?.partner && <li>{t("{name} is paid {share} of the contract.", { name: result.partner.name, share: pct(result.partner.share_pct) })}</li>}
         <li>{t("Ways to deliver in our policy: {names}.", { names: list(p.delivery_options.map((o: any) => tx(o.name))) })}</li></ul></section>

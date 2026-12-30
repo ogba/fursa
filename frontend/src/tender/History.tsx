@@ -4,6 +4,7 @@ import type { Event } from "../lib/facts";
 import { checkRows } from "../lib/journey";
 import { Empty, Own, StateIcon, Status, Verdict } from "../ui";
 import * as words from "../words";
+import StartButton from "./StartButton";
 import type { View } from "./Workspace";
 
 const TOOLS: Record<string, Text> = {
@@ -13,22 +14,23 @@ const TOOLS: Record<string, Text> = {
 };
 export const toolName = (id: string) => (TOOLS[id] ? t(TOOLS[id]) : id);
 
-export default function History({ run, events, tender }: View) {
+export default function History({ run, events, tender, app }: View) {
   const [technical, setTechnical] = useState(false);
   if (!run) return <Empty title={t("Nothing has happened yet")}><p>{t("Every check and decision will be listed here.")}</p></Empty>;
-  const did: Record<string, string> = { approve: t("Approved"), reject: t("Rejected"), investigate: t("Asked for more investigation") };
+  const did: Record<string, string> = { approve: t("Agreed with the recommendation"), reject: t("Rejected"), investigate: t("Asked for more investigation") };
   return <div className="two">
     <section className="card"><div className="between"><h2>{t("Everything that happened")}</h2>
       <label className="tick"><input type="checkbox" checked={technical} onChange={(e) => setTechnical(e.target.checked)} />{t("Show technical details")}</label></div>
       <Log events={events} technical={technical} />
+      <p className="quiet">{run.mode === "live" ? t("Prepared by the AI model and checked by fixed rules.") : t("Prepared by the built-in rules, without an AI model.")}</p>
       {technical && <p className="quiet">{run.mode === "live" ? t("OpenAI calls: {a}. Tokens: {b}. Estimated cost: ${c}. Time: {d} s.", { a: run.usage.calls ?? 0, b: num((run.usage.input ?? 0) + (run.usage.output ?? 0)), c: run.cost.toFixed(3), d: run.seconds })
         : t("Built-in rules. No OpenAI calls. Time: {d} s.", { d: run.seconds })}</p>}
     </section>
     <aside>
       <section className="card"><h2>{t("Manager decisions")}</h2>{!run.decisions.length ? <p className="quiet">{t("No decision yet.")}</p> : <ul className="activity">{run.decisions.map((d: any, i: number) => <li key={i}><b>{did[d.action]}</b>{d.note && <span dir="auto">{d.note}</span>}<small>{time(d.at)}</small></li>)}</ul>}</section>
       <section className="card"><h2>{t("All versions")}</h2><ul className="activity">{[...run.versions].reverse().map((v: any) => <li key={v.id}>
-        <a href={`#/tenders/${tender.ref}/summary?v=${v.id}`} aria-current={v.id === run.id ? "true" : undefined}>{t("Version {n}", { n: v.version })}</a>{v.id === run.id && ` (${t("this one")})`} <Verdict is={v.decision} /> <Status is={v.status} />
-        <small>{time(v.created_at)}{v.changed && ` · ${t("with changes")}`}</small></li>)}</ul></section>
+        <a href={`#/tenders/${tender.ref}/summary?v=${v.id}`} aria-current={v.id === run.id ? "true" : undefined}>{t("Version {n}", { n: v.version })}</a>{v.id === run.id && ` (${t("this one")})`} <Verdict is={v.decision} /> <Status is={v.status} advice={v.decision} />
+        <small>{time(v.created_at)}{v.changed && ` · ${t("what-if test")}`}</small></li>)}</ul><StartButton body={{ ref: tender.ref, scenario: run.scenario }} app={app} label="Analyze again" again /></section>
       {run.result && <section className="card"><h2>{t("Report")}</h2><p><a className="button" href={`#/reports/${run.id}`}>{t("Open the report")}</a></p></section>}
     </aside>
   </div>;
@@ -43,7 +45,7 @@ function found(tool: string, asked: any, r: any): string {
     case "search_regulations": return r.articles.map((a: any) => words.article(a.source)).slice(0, 3).join(" · ");
     case "check_certifications": case "check_team": case "check_experience":
       return checkRows({ tool, requirement: asked.requirement_id, asked, found: r }).map((x) => `${own(x.need)} (${own(x.have)})`).join(" · ");
-    case "find_partners": return r.partners.length ? t("Partners with this ability: {names}", { names: list(r.partners.map((p: any) => p.name)) }) : t("No partner has this.");
+    case "find_partners": return r.partners.length ? t("Partners with this ability: {names}", { names: list(r.partners.map((p: any) => p.name)) }) : t("No partner has all of this.");
     case "calculate_finances": return t("Margin {margin}, minimum {minimum}", { margin: pct(r.margin_pct), minimum: pct(r.minimum_margin_pct) });
     case "compare_delivery_options": return r.options.map((o: any) => `${tx(o.delivery_name)}: ${pct(o.margin_pct)}`).join(" · ");
     default: return "";
@@ -53,7 +55,7 @@ function found(tool: string, asked: any, r: any): string {
 export function Log({ events, technical = false }: { events: Event[]; technical?: boolean }) {
   const results = new Map(events.filter((e) => e.kind === "tool_result").map((e) => [e.call, e]));
   const called = new Set(events.filter((e) => e.kind === "tool_call").map((e) => e.call));
-  const did: Record<string, string> = { approve: t("The manager approved"), reject: t("The manager rejected"), investigate: t("The manager asked for more investigation") };
+  const did: Record<string, string> = { approve: t("The manager agreed with the recommendation"), reject: t("The manager rejected"), investigate: t("The manager asked for more investigation") };
   return <ol className="log">{events.map((e, i) => {
     if (e.kind === "tool_call") { const r = results.get(e.call); return <li key={i}><StateIcon state={!r ? "active" : !r.ok || r.result.met === false ? "attention" : "done"} /><div>
       <b>{toolName(e.tool)}{e.args.requirement_id && ` (${e.args.requirement_id})`}</b>{r && <p>{found(e.tool, e.args, r.result)}</p>}
