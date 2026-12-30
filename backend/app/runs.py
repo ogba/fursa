@@ -25,7 +25,9 @@ def _place(run_id: str) -> dict:
 
 def create(tender_id: str, mode: str) -> str:
     if mode == "live" and not settings().live_ready:
-        raise HTTPException(409, "There is no OpenAI key. Add OPENAI_API_KEY to the .env file, or use the built-in rules.")
+        raise HTTPException(
+            409, "There is no OpenAI key. Add OPENAI_API_KEY to the .env file, or use the built-in rules."
+        )
     try:
         store.tender(tender_id)
     except ValueError as error:
@@ -42,7 +44,9 @@ def _work(run_id: str, given) -> None:
     with session() as s:
         run = s.get(Run, run_id)
     try:
-        with tracing.step(f"Tender {run.tender_id}", "agent", {"tender": run.tender_id, "mode": run.mode}, run_id=run_id) as seen:
+        with tracing.step(
+            f"Tender {run.tender_id}", "agent", {"tender": run.tender_id, "mode": run.mode}, run_id=run_id
+        ) as seen:
             state = agent.graph().invoke(given, _place(run_id))
             seen.update(output=state["result"])
         outcome = {"status": "waiting", "result": state["result"], "error": ""}
@@ -50,14 +54,19 @@ def _work(run_id: str, given) -> None:
         outcome = {"status": "stopped", "error": str(error)}
     except Exception:
         log.exception("run %s stopped", run_id)
-        outcome = {"status": "stopped", "error": "Something broke on our side. The steps so far are saved. Press Continue to try again."}
+        outcome = {
+            "status": "stopped",
+            "error": "Something broke on our side. The steps so far are saved. Press Continue to try again.",
+        }
     finally:
         with session() as s:
             run = s.get(Run, run_id)
             for key, value in outcome.items():
                 setattr(run, key, value)
             run.seconds = round(run.seconds + (now() - started).total_seconds(), 1)
-        events.add(run_id, "node", node="you_decide") if outcome.get("status") == "waiting" else events.add(run_id, "stopped", message=outcome.get("error", ""))
+        events.add(run_id, "node", node="you_decide") if outcome.get("status") == "waiting" else events.add(
+            run_id, "stopped", message=outcome.get("error", "")
+        )
         with _lock:
             _working.discard(run_id)
         tracing.flush()
@@ -115,7 +124,11 @@ def decide(run_id: str, action: str, note: str, wait: bool = False) -> None:
 def mark_stopped() -> None:
     """At startup, anything still 'running' was cut off by a restart."""
     with session() as s:
-        s.execute(update(Run).where(Run.status == "running").values(status="stopped", error="The server restarted during the analysis."))
+        s.execute(
+            update(Run)
+            .where(Run.status == "running")
+            .values(status="stopped", error="The server restarted during the analysis.")
+        )
 
 
 def busy() -> bool:

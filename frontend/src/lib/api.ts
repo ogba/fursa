@@ -3,16 +3,52 @@ import { t, tx } from "./i18n";
 
 export type Decision = "bid" | "bid_with_partner" | "raise_price" | "no_bid" | "ask_first";
 export type RunStatus = "running" | "stopped" | "waiting" | "approved" | "rejected";
-export type Mode = "live" | "offline";
-export type ShortRun = { id: string; tender_id: string; number: number; status: RunStatus; mode: Mode; created_at: string; seconds: number; decision: Decision | null };
+type Mode = "live" | "offline";
+export type ShortRun = {
+  id: string;
+  tender_id: string;
+  number: number;
+  status: RunStatus;
+  mode: Mode;
+  created_at: string;
+  seconds: number;
+  decision: Decision | null;
+};
 export type Tender = {
-  id: string; title: string; title_ar: string; agency: string; agency_ar: string; short: string; short_ar: string; field: string;
-  value: number | null; months: number | null; closing: string | null; own_file?: boolean; reference: string | null; issued: string | null; logo?: string; practice?: boolean; source?: string;
-  file: { name: string; size: number; pages: number; pdf: boolean }; runs: ShortRun[]; document: string; requirements: { id: string; text: string; page: number }[];
+  id: string;
+  title: string;
+  title_ar: string;
+  agency: string;
+  agency_ar: string;
+  field: string;
+  value: number | null;
+  months: number | null;
+  closing: string | null;
+  reference: string | null;
+  issued: string | null;
+  logo?: string;
+  practice?: boolean;
+  source?: string;
+  file: { name: string; size: number; pages: number; pdf: boolean };
+  runs: ShortRun[];
+  document: string;
+  requirements: { id: string; text: string; page: number }[];
 };
 /** One step of a run. "kind" says which one, the rest depends on it. */
-export type Step = { id: number; at: string; kind: "node" | "tool_call" | "tool_result" | "returned" | "accepted" | "decision" | "stopped"; [key: string]: any };
-export type Run = ShortRun & { previous: ShortRun | null; result: any; usage: Record<string, number>; error: string; decisions: { action: string; note: string; at: string }[]; trace: string | null };
+export type Step = {
+  id: number;
+  at: string;
+  kind: "node" | "tool_call" | "tool_result" | "returned" | "accepted" | "decision" | "stopped";
+  [key: string]: any;
+};
+export type Run = ShortRun & {
+  previous: ShortRun | null;
+  result: any;
+  usage: Record<string, number>;
+  error: string;
+  decisions: { action: string; note: string; at: string }[];
+  trace: string | null;
+};
 export type Settings = { live_ready: boolean; model: string; langfuse: string | null };
 
 /** Call the server. An error becomes a normal sentence that we can show. */
@@ -21,14 +57,16 @@ export async function api<T = any>(path: string, method = "GET", body?: unknown)
   let response: Response;
   try {
     response = await fetch(`/api${path}`, {
-      method, headers: body && !isFile ? { "Content-Type": "application/json" } : {},
+      method,
+      headers: body && !isFile ? { "Content-Type": "application/json" } : {},
       body: isFile ? body : body ? JSON.stringify(body) : undefined,
     });
   } catch {
     throw new Error(t("We can't reach the Fursa server. Check that Docker is running, then try again."));
   }
   const data = await response.json().catch(() => null);
-  if (!response.ok) throw new Error(typeof data?.detail === "string" ? tx(data.detail) : t("Something went wrong. Please try again."));
+  if (!response.ok)
+    throw new Error(typeof data?.detail === "string" ? tx(data.detail) : t("Something went wrong. Please try again."));
   return data;
 }
 
@@ -42,7 +80,9 @@ export function useData<T = any>(path: string) {
     api<T>(path)
       .then((value) => current && (setData(value), setError("")))
       .catch((e) => current && setError(e.message));
-    return () => { current = false; };
+    return () => {
+      current = false;
+    };
   }, [path, turn]);
   const reload = useCallback(() => setTurn((n) => n + 1), []);
   return { data, error, reload, setData };
@@ -55,7 +95,11 @@ export function useAction() {
   async function run(action: () => Promise<unknown>) {
     setBusy(true);
     setError("");
-    try { await action(); } catch (e) { setError((e as Error).message); }
+    try {
+      await action();
+    } catch (e) {
+      setError((e as Error).message);
+    }
     setBusy(false);
   }
   return { busy, error, run };
@@ -81,7 +125,11 @@ export function useRun(id: string) {
       const step = JSON.parse(message.data);
       setSteps((old) => (old.some((s) => s.id === step.id) ? old : [...old, step]));
     };
-    source.addEventListener("done", () => { source.close(); setLoaded(true); if (status === "running") reload(); });
+    source.addEventListener("done", () => {
+      source.close();
+      setLoaded(true);
+      if (status === "running") reload();
+    });
     return () => source.close();
   }, [id, status, reload]);
   return { run, steps, loaded, error, setRun: setData };

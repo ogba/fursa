@@ -3,8 +3,14 @@
 import os
 
 server = os.environ.get("DATABASE_URL", "postgresql://fursa:fursa@localhost:5433/x").rsplit("/", 1)[0]
-os.environ |= {"DATABASE_URL": f"{server}/fursa_test", "QDRANT_COLLECTION": "mock_rules_test", "AGENT_STEP_SECONDS": "0",
-               "OPENAI_API_KEY": "", "LANGFUSE_PUBLIC_KEY": "", "LANGFUSE_SECRET_KEY": ""}
+os.environ |= {
+    "DATABASE_URL": f"{server}/fursa_test",
+    "QDRANT_COLLECTION": "mock_rules_test",
+    "AGENT_STEP_SECONDS": "0",
+    "OPENAI_API_KEY": "",
+    "LANGFUSE_PUBLIC_KEY": "",
+    "LANGFUSE_SECRET_KEY": "",
+}
 
 import pytest
 
@@ -33,8 +39,10 @@ def fresh(monkeypatch):
 @pytest.fixture
 def analyse():
     """Run the agent on one tender and wait for the end."""
+
     def go(tender_id: str, mode: str = "offline") -> str:
         run_id = runs.create(tender_id, mode)
         runs.begin(run_id, wait=True)
         return run_id
+
     return go

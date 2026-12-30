@@ -2,7 +2,7 @@
 
 import pytest
 
-from app import brains, mcp_client, predict, rag, store, tools
+from app import brains, documents, mcp_client, predict, rag, tools
 
 
 def test_the_server_offers_every_tool():
@@ -16,9 +16,26 @@ def test_a_call_goes_through_mcp():
     assert found["met"] is True
 
 
-@pytest.mark.parametrize("name, args, message", [
-    ("check_team", {"requirement_id": "M99", "people": [{"role": "AI Engineer", "people": 1}]}, "There is no requirement M99"),
-    ("calculate_profit", {"team": [{"role": "Astronaut", "people": 1, "months": 1}], "contract_value": 100, "other_costs": 0, "partner_id": ""}, "no Astronaut")])
+@pytest.mark.parametrize(
+    "name, args, message",
+    [
+        (
+            "check_team",
+            {"requirement_id": "M99", "people": [{"role": "AI Engineer", "people": 1}]},
+            "There is no requirement M99",
+        ),
+        (
+            "calculate_profit",
+            {
+                "team": [{"role": "Astronaut", "people": 1, "months": 1}],
+                "contract_value": 100,
+                "other_costs": 0,
+                "partner_id": "",
+            },
+            "no Astronaut",
+        ),
+    ],
+)
 def test_a_wrong_call_gets_a_clear_sentence(name, args, message):
     with pytest.raises(mcp_client.ToolProblem, match=message):
         mcp_client.call(name, args, "T-101")
@@ -36,9 +53,15 @@ def test_the_model_never_chooses_the_tender():
         assert spec["parameters"]["required"][0] == "why"
 
 
-@pytest.mark.parametrize("question, rule", [
-    ("How much of the work can a partner do?", "RULE-3"), ("كم يمكن أن تكون حصة الشريك؟", "RULE-3"),
-    ("Which papers must every bidder have?", "RULE-1"), ("How can a bidder ask a question?", "RULE-5")])
+@pytest.mark.parametrize(
+    "question, rule",
+    [
+        ("How much of the work can a partner do?", "RULE-3"),
+        ("كم يمكن أن تكون حصة الشريك؟", "RULE-3"),
+        ("Which papers must every bidder have?", "RULE-1"),
+        ("How can a bidder ask a question?", "RULE-5"),
+    ],
+)
 def test_search_finds_the_right_rule(question, rule):
     assert rule in [r["id"] for r in rag.search(question)]
 
@@ -55,9 +78,9 @@ def test_the_agent_can_only_note_words_that_are_in_the_document():
         tools.note_requirements("T-201", ["The bidder must have won ten prizes for cloud work."])
     real = "act as the billing and commercial intermediary between SWPC and the cloud service providers"
     assert tools.note_requirements("T-201", [real])["requirements"] == [{"id": "M1", "text": real, "page": 3}]
-    assert tools.read_tender("T-201")["requirement_ids"] == ["M1"]
-    with pytest.raises(ValueError, match="already listed"):
-        tools.note_requirements("T-201", [real])
+    other = "fully hosted within the Kingdom of Saudi Arabia"
+    assert tools.note_requirements("T-201", [other])["requirements"][0]["text"] == real  # the first list stays
+    assert tools.read_tender("T-201")["requirements"][0]["text"] == real  # the next analysis can read them
 
 
 def test_our_own_price_when_the_tender_gives_none():
@@ -72,5 +95,11 @@ def test_our_own_price_when_the_tender_gives_none():
 
 def test_a_card_keeps_only_what_the_document_says():
     text = "Tender for a Data Platform by the Harbour Office. Closing 5 March 2026."
-    card = {"title": "Data Platform", "agency": "Another Office", "closing": "2026-03-05", "issued": "2025-01-09", "field": "Data"}
-    assert store._confirmed(card, text) == {"title": "Data Platform", "closing": "2026-03-05", "field": "Data"}
+    card = {
+        "title": "Data Platform",
+        "agency": "Another Office",
+        "closing": "2026-03-05",
+        "issued": "2025-01-09",
+        "field": "Data",
+    }
+    assert documents.confirmed(card, text) == {"title": "Data Platform", "closing": "2026-03-05", "field": "Data"}

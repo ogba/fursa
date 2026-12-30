@@ -26,19 +26,28 @@ def test_a_good_answer_passes(good):
     assert check(*good) == ""
 
 
-@pytest.mark.parametrize("change, message", [
-    ({"decision": "no_bid"}, "Nothing you found rules this out"),
-    ({"decision": "raise_price"}, "raise_price needs"),
-    ({"decision": "ask_first"}, "ask_first needs"),
-    ({"decision": "bid_with_partner"}, "only then"),
-    ({"cost_id": "C9"}, "There is no calculation C9"),
-    ({"cost_id": ""}, "A bid needs a calculation"),
-    ({"quotes": [{"rule_id": "RULE-1", "quote": "Every bidder gets a free lunch."}]}, "RULE-1"),
-    ({"quotes": []}, "Quote at least one rule"),
-    ({"requirements": []}, "Answer each of these once"),
-    ({"requirements": [{"id": f"M{n}", "status": "not_met" if n == 3 else "met"} for n in range(1, 5)]}, "the check passed"),
-    ({"requirements": [{"id": f"M{n}", "status": "met_by_partner" if n == 3 else "met"} for n in range(1, 5)]}, "did not confirm"),
-])
+@pytest.mark.parametrize(
+    "change, message",
+    [
+        ({"decision": "no_bid"}, "Nothing you found rules this out"),
+        ({"decision": "raise_price"}, "raise_price needs"),
+        ({"decision": "ask_first"}, "ask_first needs"),
+        ({"decision": "bid_with_partner"}, "only then"),
+        ({"cost_id": "C9"}, "There is no calculation C9"),
+        ({"cost_id": ""}, "A bid needs a calculation"),
+        ({"quotes": [{"rule_id": "RULE-1", "quote": "Every bidder gets a free lunch."}]}, "RULE-1"),
+        ({"quotes": []}, "Quote at least one rule"),
+        ({"requirements": []}, "Answer each of these once"),
+        (
+            {"requirements": [{"id": f"M{n}", "status": "not_met" if n == 3 else "met"} for n in range(1, 5)]},
+            "the check passed",
+        ),
+        (
+            {"requirements": [{"id": f"M{n}", "status": "met_by_partner" if n == 3 else "met"} for n in range(1, 5)]},
+            "did not confirm",
+        ),
+    ],
+)
 def test_a_wrong_answer_is_refused(good, change, message):
     answer, book = good
     assert message in check(answer | change, book)
@@ -46,5 +55,13 @@ def test_a_wrong_answer_is_refused(good, change, message):
 
 def test_a_claim_against_a_failed_check_is_refused(good):
     answer, book = good
-    book["checks"]["M3"] = [{"ok": False, "detail": "not enough people"}]
+    book["checks"]["M3"] = [{"tool": "check_team", "ok": False, "detail": "not enough people"}]
     assert "you say we meet it" in check(answer, book)
+
+
+def test_a_partner_cannot_bring_our_experience(good):
+    answer, book = good
+    book["checks"]["M3"] = [{"tool": "check_projects", "ok": False, "detail": "0 finished projects, 2 needed"}]
+    book["partners"]["R1"] = ["M3"]
+    needs = [r | {"status": "met_by_partner"} if r["id"] == "M3" else r for r in answer["requirements"]]
+    assert "missing experience" in check(answer | {"partner_id": "R1", "requirements": needs}, book)

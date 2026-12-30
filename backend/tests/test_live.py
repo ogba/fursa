@@ -14,6 +14,7 @@ from app.db import Run, session
 
 class FakeOpenAI(BaseHTTPRequestHandler):
     """Thinks with our written rules, but speaks like OpenAI. Its first answer is wrong on purpose."""
+
     status, asked, lied = 200, [], False
 
     def do_POST(self):
@@ -21,7 +22,8 @@ class FakeOpenAI(BaseHTTPRequestHandler):
         FakeOpenAI.asked.append(body)
         if self.status != 200:
             return self.reply(self.status, {"error": {"message": "no", "type": "x"}})
-        from app import agent, store
+        from app import agent
+
         book, state = agent.notebook.new(), agent.start_state("x", "live", "T-101")
         calls = {i["call_id"]: i for i in body["input"] if i.get("type") == "function_call"}
         for item in body["input"]:
@@ -34,10 +36,27 @@ class FakeOpenAI(BaseHTTPRequestHandler):
             FakeOpenAI.lied = True
             wrong = json.loads(out[0]["arguments"]) | {"decision": "no_bid"}
             out[0]["arguments"] = json.dumps(wrong)
-        assert store
-        self.reply(200, {"id": "r", "object": "response", "created_at": 0, "model": "m", "status": "completed", "parallel_tool_calls": True, "tool_choice": "required", "tools": [],
-                         "output": [{**c, "id": f"fc_{c['call_id']}", "status": "completed"} for c in out],
-                         "usage": {"input_tokens": 100, "output_tokens": 10, "total_tokens": 110, "input_tokens_details": {"cached_tokens": 50}, "output_tokens_details": {"reasoning_tokens": 0}}})
+        self.reply(
+            200,
+            {
+                "id": "r",
+                "object": "response",
+                "created_at": 0,
+                "model": "m",
+                "status": "completed",
+                "parallel_tool_calls": True,
+                "tool_choice": "required",
+                "tools": [],
+                "output": [{**c, "id": f"fc_{c['call_id']}", "status": "completed"} for c in out],
+                "usage": {
+                    "input_tokens": 100,
+                    "output_tokens": 10,
+                    "total_tokens": 110,
+                    "input_tokens_details": {"cached_tokens": 50},
+                    "output_tokens_details": {"reasoning_tokens": 0},
+                },
+            },
+        )
 
     def reply(self, status, body):
         data = json.dumps(body).encode()
@@ -75,7 +94,9 @@ def test_a_wrong_answer_goes_back_to_the_model(openai, analyse):
     assert openai.asked[0]["store"] is False
 
 
-@pytest.mark.parametrize("status, message", [(401, "API key"), (404, "can't use the model"), (429, "credit"), (500, "error (500)")])
+@pytest.mark.parametrize(
+    "status, message", [(401, "API key"), (404, "can't use the model"), (429, "credit"), (500, "error (500)")]
+)
 def test_openai_errors_become_clear_sentences(openai, analyse, status, message):
     openai.status = status
     run_id = analyse("T-101", "live")

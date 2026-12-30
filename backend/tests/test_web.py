@@ -1,12 +1,12 @@
 """The API that the screens use, and the Langfuse record."""
 
 from contextlib import contextmanager
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 
 from app import main, setup, tools, tracing
-from app.config import settings
 
 
 @pytest.fixture
@@ -34,7 +34,9 @@ def test_history_knows_the_last_result(web, analyse):
 
 
 def test_your_own_file(web):
-    good = web.post("/api/tenders", files={"file": ("a.pdf", (settings().data_dir / "documents" / "example-tender.pdf").read_bytes())})
+    good = web.post(
+        "/api/tenders", files={"file": ("a.pdf", (Path(__file__).parent / "example-tender.pdf").read_bytes())}
+    )
     assert good.json() == {"id": "MY-1"}
     assert web.get("/api/tenders/MY-1").json()["requirements"][0]["id"] == "M1"
     file = web.get("/api/tenders/MY-1/file")
@@ -44,9 +46,11 @@ def test_your_own_file(web):
 
 def test_real_files_come_with_their_logo(web):
     for name in web.get("/api/example-files").json():
-        tender_id = web.post("/api/tenders", files={"file": (name, web.get(f"/api/example-files/{name}").content)}).json()["id"]
+        tender_id = web.post(
+            "/api/tenders", files={"file": (name, web.get(f"/api/example-files/{name}").content)}
+        ).json()["id"]
         assert web.get(web.get(f"/api/tenders/{tender_id}").json()["logo"]).content.startswith(b"\x89PNG")
-    assert web.get("/api/example-files/README.md").status_code == 404
+    assert web.get("/api/example-files/nothing.pdf").status_code == 404
     assert web.get("/api/tenders/T-201/logo").status_code == 200
 
 
@@ -57,9 +61,8 @@ def test_problems_have_clear_answers(web):
     assert web.put("/api/company/employees/E99", json={"available": False}).status_code == 404
 
 
-def test_health_and_tools(web):
+def test_health(web):
     assert web.get("/api/health").json()["MCP server"] == "ok"
-    assert len(web.get("/api/tools").json()) == 10
 
 
 def test_langfuse_gets_nested_steps(analyse, monkeypatch):
@@ -83,7 +86,13 @@ def test_langfuse_gets_nested_steps(analyse, monkeypatch):
 
 
 def test_you_can_change_the_money_rules(web, analyse):
-    rules = {"overhead_pct": 12, "contingency_pct": 5, "guarantee_pct": 1, "min_margin_pct": 15, "target_margin_pct": 25}
+    rules = {
+        "overhead_pct": 12,
+        "contingency_pct": 5,
+        "guarantee_pct": 1,
+        "min_margin_pct": 15,
+        "target_margin_pct": 25,
+    }
     assert web.put("/api/company/finance", json=rules).json()["finance"]["target_margin_pct"] == 25
     team = [tools.RoleMonths(role="Cloud Engineer", people=1, months=3)]
     assert tools.calculate_profit("T-201", team, 0, 0, "")["margin_pct"] == 25

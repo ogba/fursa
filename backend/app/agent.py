@@ -14,6 +14,7 @@ PostgreSQL saves the place after every step. If the server stops, the run contin
 """
 
 import atexit
+import copy
 import json
 import time
 from functools import cache
@@ -50,13 +51,25 @@ def start_state(run_id: str, mode: str, tender_id: str) -> State:
     for person in company["employees"]:
         free[person["role"]] = free.get(person["role"], 0) + person["available"]
     case = {
-        "tender_id": tender_id, "document": tender["document"], "requirements": store.requirements(tender),
-        "free_people": free, "partner_names": {p["id"]: p["name"] for p in company["partners"]},
-        "known_certificates": sorted({c["name"] for c in company["certifications"]} | {c for p in company["partners"] for c in p["certifications"]}),
+        "tender_id": tender_id,
+        "document": tender["document"],
+        "requirements": store.requirements(tender),
+        "free_people": free,
+        "partner_names": {p["id"]: p["name"] for p in company["partners"]},
+        "known_certificates": store.known_certificates(),
     }
     ask = f"Should {company['profile']['name']} bid for tender {tender_id}?"
-    return {"run_id": run_id, "mode": mode, "case": case, "items": [{"role": "user", "content": ask}], "book": notebook.new(),
-            "turns": 0, "returns": 0, "result": None, "question": ""}
+    return {
+        "run_id": run_id,
+        "mode": mode,
+        "case": case,
+        "items": [{"role": "user", "content": ask}],
+        "book": notebook.new(),
+        "turns": 0,
+        "returns": 0,
+        "result": None,
+        "question": "",
+    }
 
 
 def _enter(state: State, node: str) -> None:
@@ -77,7 +90,11 @@ def _open_calls(state: State) -> list[dict]:
 
 
 def _reply(call: dict, result: dict) -> dict:
-    return {"type": "function_call_output", "call_id": call["call_id"], "output": json.dumps(result, ensure_ascii=False)}
+    return {
+        "type": "function_call_output",
+        "call_id": call["call_id"],
+        "output": json.dumps(result, ensure_ascii=False),
+    }
 
 
 def think(state: State) -> Command[Literal["use_tools", "check"]]:
@@ -85,21 +102,26 @@ def think(state: State) -> Command[Literal["use_tools", "check"]]:
         raise BrainError(f"The agent did not finish within {settings().agent_max_turns} turns, so I stopped it.")
     _enter(state, "think")
     live = state["mode"] == "live"
-    with tracing.step("think", "generation" if live else "span", state["items"][-3:], **({"model": settings().openai_model} if live else {})) as seen:
+    kind, about = ("generation", {"model": settings().openai_model}) if live else ("span", {})
+    with tracing.step("think", kind, state["items"][-3:], **about) as seen:
         step = next_step(state["mode"], state["case"], state["items"], state["book"], state["question"])
         calls = [i for i in step["items"] if i.get("type") == "function_call"]
-        seen.update(output=[{"tool": c["name"], "input": json.loads(c["arguments"])} for c in calls],
-                    **({"usage_details": step["usage"]} if live else {}))
+        seen.update(output=[{"tool": c["name"], "input": json.loads(c["arguments"])} for c in calls])
+        if live:
+            seen.update(usage_details=step["usage"])
     events.add_usage(state["run_id"], step["usage"])
     if not calls:
         raise BrainError("The model answered without using a tool. Press Continue to try again.")
     done = len(calls) == 1 and calls[0]["name"] == "submit_answer"
-    return Command(update={"items": state["items"] + step["items"], "turns": state["turns"] + 1, "question": ""}, goto="check" if done else "use_tools")
+    return Command(
+        update={"items": state["items"] + step["items"], "turns": state["turns"] + 1, "question": ""},
+        goto="check" if done else "use_tools",
+    )
 
 
 def use_tools(state: State) -> Command[Literal["think"]]:
     _enter(state, "use_tools")
-    book, replies = json.loads(json.dumps(state["book"])), []
+    book, replies = copy.deepcopy(state["book"]), []
     offered = [t["name"] for t in mcp_client.tools()]
     for call in _open_calls(state):
         name, started = call["name"], time.monotonic()
@@ -112,16 +134,23 @@ def use_tools(state: State) -> Command[Literal["think"]]:
         with tracing.step(name, "tool", args) as seen:
             try:
                 if name == "submit_answer":
-                    raise mcp_client.ToolProblem("Hand in the answer on its own, after you have read the other results.")
+                    raise mcp_client.ToolProblem(
+                        "Hand in the answer on its own, after you have read the other results."
+                    )
                 if name not in offered:
                     raise mcp_client.ToolProblem(f"There is no tool called {name}.")
-                result, ok = notebook.write(book, name, args, mcp_client.call(name, args, state["case"]["tender_id"])), True
+                result, ok = (
+                    notebook.write(book, name, args, mcp_client.call(name, args, state["case"]["tender_id"])),
+                    True,
+                )
             except mcp_client.ToolProblem as problem:
                 result, ok = {"error": str(problem)}, False
             seen.update(output=result, **({} if ok else {"level": "WARNING"}))
         seconds = round(time.monotonic() - started, 2)
         _pause(state)
-        events.add(state["run_id"], "tool_result", call=call["call_id"], tool=name, ok=ok, result=result, seconds=seconds)
+        events.add(
+            state["run_id"], "tool_result", call=call["call_id"], tool=name, ok=ok, result=result, seconds=seconds
+        )
         replies.append(_reply(call, result))
     return Command(update={"items": state["items"] + replies, "book": book}, goto="think")
 
@@ -131,7 +160,7 @@ def check(state: State) -> Command[Literal["think", "you_decide"]]:
     call, book = _open_calls(state)[0], state["book"]
     given = json.loads(call["arguments"])
     given.pop("why", None)
-    needs = book.get("requirements") or state["case"]["requirements"]
+    needs = store.requirements(store.tender(state["case"]["tender_id"]))
     with tracing.step("check", "guardrail", given) as seen:
         try:
             answer = Answer.model_validate(given)
@@ -142,17 +171,26 @@ def check(state: State) -> Command[Literal["think", "you_decide"]]:
     if wrong:
         events.add(state["run_id"], "returned", problems=wrong)
         if state["returns"] + 1 >= settings().agent_max_returns:
-            raise BrainError(f"The answer failed its checks {settings().agent_max_returns} times, so I did not accept it. Last problem: {wrong[0]}")
+            raise BrainError(
+                f"The answer failed its checks {settings().agent_max_returns} times, so I did not accept it. Last problem: {wrong[0]}"
+            )
         reply = _reply(call, {"accepted": False, "problems": wrong})
         return Command(update={"items": state["items"] + [reply], "returns": state["returns"] + 1}, goto="think")
     result = answer.model_dump() | {
         "needs": needs,
-        "cost": book["costs"].get(answer.cost_id), "ways": list(book["costs"].values()) if book["compared"] else [], "win_chance": book["win_chance"],
+        "cost": book["costs"].get(answer.cost_id),
+        "ways": list(book["costs"].values()) if book["compared"] else [],
+        "win_chance": book["win_chance"],
         "partner": next((p for p in store.company()["partners"] if p["id"] == answer.partner_id), None),
-        "quotes": [q.model_dump() | {k: rag.rules()[q.rule_id][k] for k in ("title", "title_ar", "text", "text_ar")} for q in answer.quotes],
+        "quotes": [
+            q.model_dump() | {k: rag.rules()[q.rule_id][k] for k in ("title", "title_ar", "text", "text_ar")}
+            for q in answer.quotes
+        ],
     }
     events.add(state["run_id"], "accepted", decision=answer.decision)
-    return Command(update={"items": state["items"] + [_reply(call, {"accepted": True})], "result": result}, goto="you_decide")
+    return Command(
+        update={"items": state["items"] + [_reply(call, {"accepted": True})], "result": result}, goto="you_decide"
+    )
 
 
 def you_decide(state: State) -> Command[Literal["think", "__end__"]]:
@@ -161,13 +199,20 @@ def you_decide(state: State) -> Command[Literal["think", "__end__"]]:
     if decision["action"] != "look_again":
         return Command(goto=END)
     ask = {"role": "user", "content": f"Look into this before I decide: {decision['note']}"}
-    return Command(update={"items": state["items"] + [ask], "question": decision["note"], "turns": 0, "returns": 0}, goto="think")
+    return Command(
+        update={"items": state["items"] + [ask], "question": decision["note"], "turns": 0, "returns": 0}, goto="think"
+    )
 
 
 @cache
 def graph():
-    pool = ConnectionPool(settings().database_url, min_size=1, max_size=8, open=True,
-                          kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row})
+    pool = ConnectionPool(
+        settings().database_url,
+        min_size=1,
+        max_size=8,
+        open=True,
+        kwargs={"autocommit": True, "prepare_threshold": 0, "row_factory": dict_row},
+    )
     atexit.register(pool.close)
     saver = PostgresSaver(pool)
     saver.setup()

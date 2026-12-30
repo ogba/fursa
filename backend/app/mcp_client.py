@@ -29,10 +29,13 @@ def _ask(question):
     async def go():
         async with Client(address(), read_timeout_seconds=60) as client:
             return await question(client)
+
     try:
         return asyncio.run(go())
     except (MCPError, OSError, TimeoutError, httpx2.HTTPError, ExceptionGroup) as error:
-        raise ServerDown("The MCP server with the tools does not answer. Check that it is running, then press Continue.") from error
+        raise ServerDown(
+            "The MCP server with the tools does not answer. Check that it is running, then press Continue."
+        ) from error
 
 
 @cache

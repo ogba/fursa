@@ -1,17 +1,6 @@
 {
  "profile": {
-  "name": "Sidra Digital Consulting",
-  "city": "Riyadh",
-  "about": "A fictional technology consulting company created for this demo.",
-  "services": [
-   "Artificial intelligence",
-   "Generative AI and LLMs",
-   "Data engineering and analytics",
-   "Software development",
-   "Cloud infrastructure",
-   "Digital transformation",
-   "Cybersecurity consulting"
-  ]
+  "name": "Sidra Digital Consulting"
  },
  "finance": {
   "overhead_pct": 12,
@@ -336,7 +325,6 @@
     "AI"
    ],
    "year": 2025,
-   "value": 2900000,
    "completed": true
   },
   {
@@ -347,7 +335,6 @@
     "software development"
    ],
    "year": 2026,
-   "value": 1700000,
    "completed": true
   },
   {
@@ -358,7 +345,6 @@
     "data analytics"
    ],
    "year": 2024,
-   "value": 1200000,
    "completed": true
   },
   {
@@ -369,7 +355,6 @@
     "business intelligence"
    ],
    "year": 2025,
-   "value": 2300000,
    "completed": true
   },
   {
@@ -380,7 +365,6 @@
     "data analytics"
    ],
    "year": 2026,
-   "value": 1500000,
    "completed": true
   },
   {
@@ -391,7 +375,6 @@
     "software development"
    ],
    "year": 2025,
-   "value": 2100000,
    "completed": true
   },
   {
@@ -401,7 +384,6 @@
     "cybersecurity"
    ],
    "year": 2025,
-   "value": 800000,
    "completed": true
   },
   {
@@ -412,7 +394,6 @@
     "digital transformation"
    ],
    "year": 2026,
-   "value": 3100000,
    "completed": false
   }
  ],
@@ -428,8 +409,7 @@
     "Cloud Engineer": 4
    },
    "share_pct": 25,
-   "available": true,
-   "note": "Worked with us twice."
+   "available": true
   },
   {
    "id": "R2",
@@ -444,8 +424,7 @@
     "Cybersecurity Analyst": 3
    },
    "share_pct": 40,
-   "available": true,
-   "note": "Only accepts large shares of the work."
+   "available": true
   },
   {
    "id": "R3",
@@ -458,8 +437,7 @@
     "Cybersecurity Analyst": 12
    },
    "share_pct": 28,
-   "available": true,
-   "note": "Runs its own security operations centre."
+   "available": true
   },
   {
    "id": "R4",
@@ -473,8 +451,7 @@
     "BI Analyst": 4
    },
    "share_pct": 20,
-   "available": true,
-   "note": ""
+   "available": true
   }
  ]
 }

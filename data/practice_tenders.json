@@ -1,0 +1,126 @@
+[
+ {
+  "id": "T-101",
+  "title": "AI assistant for city services",
+  "title_ar": "مساعد ذكي لخدمات المدينة",
+  "agency": "Rimal City Council",
+  "agency_ar": "مجلس مدينة رمال",
+  "field": "AI",
+  "value": 3600000,
+  "months": 10,
+  "closing": "2027-02-14",
+  "reference": "RCC-2026-0418",
+  "issued": "2026-12-20",
+  "requirements": [
+   "The bidder must hold a valid Commercial Registration and Nitaqat Certificate.",
+   "The bidder must hold a valid ISO 27001 certificate.",
+   "At least 1 Project Manager, 3 AI Engineers and 2 Data Engineers must be available at the start.",
+   "At least 2 completed projects in generative AI."
+  ],
+  "team": "1 Project Manager, 3 AI Engineers, 2 Data Engineers, 1 Software Engineer",
+  "logo": "/logos/rimal.svg"
+ },
+ {
+  "id": "T-102",
+  "title": "Move the property service to the cloud",
+  "title_ar": "نقل خدمة العقارات إلى السحابة",
+  "agency": "Sahab Property Fund",
+  "agency_ar": "صندوق سحاب العقاري",
+  "field": "Cloud",
+  "value": 4000000,
+  "months": 9,
+  "closing": "2027-02-21",
+  "reference": "SPF-2026-0092",
+  "issued": "2026-12-22",
+  "requirements": [
+   "The bidder must hold a valid Commercial Registration and Nitaqat Certificate.",
+   "The bidder must hold a valid ISO 27001 certificate.",
+   "At least 1 Project Manager, 2 Cloud Engineers and 2 Software Engineers must be available at the start.",
+   "The team must hold a CCSP Cloud Security certificate. The bidder or an approved partner may hold it.",
+   "At least 1 completed project in cloud migration."
+  ],
+  "team": "1 Project Manager, 2 Cloud Engineers, 2 Software Engineers, 1 Data Engineer",
+  "logo": "/logos/sahab.svg"
+ },
+ {
+  "id": "T-103",
+  "title": "Security operations centre",
+  "title_ar": "مركز العمليات الأمنية",
+  "agency": "Afaq Education Agency",
+  "agency_ar": "وكالة آفاق التعليمية",
+  "field": "Cybersecurity",
+  "value": 5200000,
+  "months": 12,
+  "closing": "2027-01-31",
+  "reference": "AEA-2026-1107",
+  "issued": "2026-12-15",
+  "requirements": [
+   "The bidder must hold a valid Commercial Registration and Nitaqat Certificate.",
+   "The bidder itself must hold a Managed SOC Licence. A licence held by a partner is not accepted.",
+   "At least 1 Project Manager and 2 Cybersecurity Analysts must be available at the start.",
+   "At least 1 completed project in cybersecurity."
+  ],
+  "team": "1 Project Manager, 2 Cybersecurity Analysts, 1 Cloud Engineer",
+  "logo": "/logos/afaq.svg"
+ },
+ {
+  "id": "T-104",
+  "title": "Data and dashboards for trade reports",
+  "title_ar": "بيانات ولوحات لتقارير التجارة",
+  "agency": "Mada Trade Office",
+  "agency_ar": "مكتب مدى التجاري",
+  "field": "Data",
+  "value": 2400000,
+  "months": 12,
+  "closing": "2027-02-07",
+  "reference": "MTO-2026-0256",
+  "issued": "2026-12-21",
+  "requirements": [
+   "The bidder must hold a valid Commercial Registration and Nitaqat Certificate.",
+   "The bidder must hold a valid ISO 9001 certificate.",
+   "At least 1 Project Manager, 2 Data Engineers and 2 BI Analysts must be available at the start.",
+   "At least 2 completed projects in data analytics."
+  ],
+  "team": "1 Project Manager, 2 Data Engineers, 2 BI Analysts, 1 Data Scientist",
+  "logo": "/logos/mada.svg"
+ },
+ {
+  "id": "T-105",
+  "title": "Smart water solutions",
+  "title_ar": "حلول المياه الذكية",
+  "agency": "Waha Water Company",
+  "agency_ar": "شركة واحة للمياه",
+  "field": "AI",
+  "value": null,
+  "months": null,
+  "closing": "2027-02-28",
+  "reference": "WWC-2026-31",
+  "issued": "2026-12-28",
+  "requirements": [
+   "The bidder must hold a valid Commercial Registration and Nitaqat Certificate.",
+   "The solution must be modern and of high quality."
+  ],
+  "team": null,
+  "logo": "/logos/waha.svg"
+ },
+ {
+  "id": "T-106",
+  "title": "Booking app for clinics",
+  "title_ar": "تطبيق حجز للعيادات",
+  "agency": "Noor Health Authority",
+  "agency_ar": "هيئة نور الصحية",
+  "field": "Software",
+  "value": 2800000,
+  "months": 10,
+  "closing": "2027-03-07",
+  "reference": "NHA-2026-0734",
+  "issued": "2026-12-27",
+  "requirements": [
+   "The bidder must hold a valid Commercial Registration and Nitaqat Certificate.",
+   "At least 1 Project Manager and 2 Software Engineers must be available at the start.",
+   "At least 1 completed project in software development."
+  ],
+  "team": "1 Project Manager, 2 Software Engineers, 1 UX Designer, 1 Business Analyst",
+  "logo": "/logos/noor.svg"
+ }
+]
