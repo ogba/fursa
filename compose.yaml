@@ -1,0 +1,43 @@
+name: ${PROJECT_NAME:-fursa}
+
+x-app: &app
+  env_file: [{ path: .env, required: false }]
+  environment:
+    DATABASE_URL: postgresql://fursa:${DB_PASSWORD:-fursa}@db:5432/fursa
+    QDRANT_URL: http://qdrant:6333
+  volumes: ["state:/fursa/state"]
+  depends_on:
+    db: { condition: service_healthy }
+    qdrant: { condition: service_healthy }
+
+services:
+  app:
+    <<: *app
+    build: { context: ., target: app }
+    ports: ["127.0.0.1:${APP_PORT:-8080}:8000"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  test:
+    <<: *app
+    build: { context: ., target: test }
+    profiles: [test]
+
+  db:
+    image: postgres:17-alpine
+    environment: { POSTGRES_USER: fursa, POSTGRES_PASSWORD: "${DB_PASSWORD:-fursa}", POSTGRES_DB: fursa }
+    ports: ["127.0.0.1:${DB_PORT:-5433}:5432"]
+    volumes: ["db:/var/lib/postgresql/data"]
+    healthcheck: { test: ["CMD", "pg_isready", "-U", "fursa"], interval: 2s, timeout: 3s, retries: 30 }
+
+  qdrant:
+    image: qdrant/qdrant:v1.21.0
+    ports: ["127.0.0.1:${QDRANT_PORT:-6333}:6333"]
+    volumes: ["qdrant:/qdrant/storage"]
+    healthcheck: { test: ["CMD", "bash", "-c", ":> /dev/tcp/127.0.0.1/6333"], interval: 2s, timeout: 3s, retries: 30 }
+
+volumes: { db: {}, qdrant: {}, state: {} }
