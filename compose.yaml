@@ -2,31 +2,91 @@ name: ${PROJECT_NAME:-fursa}
 
 x-app: &app
   env_file: [{ path: .env, required: false }]
-  environment:
-    DATABASE_URL: postgresql://fursa:${DB_PASSWORD:-fursa}@db:5432/fursa
+  environment: &app-env
+    DATABASE_URL: postgresql://fursa:${DB_PASSWORD:-fursa}@db:5432/fursa_agent
     QDRANT_URL: http://qdrant:6333
+    MCP_URL: http://mcp:8765/mcp
+    LANGFUSE_BASE_URL: http://langfuse:3000
   volumes: ["state:/fursa/state"]
-  depends_on:
+  depends_on: &app-needs
     db: { condition: service_healthy }
     qdrant: { condition: service_healthy }
 
+# Settings that both parts of Langfuse need
+x-langfuse-env: &langfuse-env
+  NEXTAUTH_URL: ${LANGFUSE_PUBLIC_URL:-http://localhost:3000}
+  NEXTAUTH_SECRET: ${LANGFUSE_SECRET:-only-for-this-computer}
+  SALT: ${LANGFUSE_SALT:-only-for-this-computer}
+  ENCRYPTION_KEY: ${LANGFUSE_ENCRYPTION_KEY:-0000000000000000000000000000000000000000000000000000000000000000}
+  TELEMETRY_ENABLED: "false"
+  DATABASE_URL: postgresql://fursa:${DB_PASSWORD:-fursa}@db:5432/langfuse
+  CLICKHOUSE_MIGRATION_URL: clickhouse://clickhouse:9000
+  CLICKHOUSE_URL: http://clickhouse:8123
+  CLICKHOUSE_USER: clickhouse
+  CLICKHOUSE_PASSWORD: clickhouse
+  CLICKHOUSE_CLUSTER_ENABLED: "false"
+  REDIS_HOST: redis
+  REDIS_PORT: "6379"
+  REDIS_AUTH: redis-local
+  LANGFUSE_S3_EVENT_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_EVENT_UPLOAD_REGION: auto
+  LANGFUSE_S3_EVENT_UPLOAD_ACCESS_KEY_ID: minio
+  LANGFUSE_S3_EVENT_UPLOAD_SECRET_ACCESS_KEY: minio-local
+  LANGFUSE_S3_EVENT_UPLOAD_ENDPOINT: http://minio:9000
+  LANGFUSE_S3_EVENT_UPLOAD_FORCE_PATH_STYLE: "true"
+  LANGFUSE_S3_EVENT_UPLOAD_PREFIX: events/
+  LANGFUSE_S3_MEDIA_UPLOAD_BUCKET: langfuse
+  LANGFUSE_S3_MEDIA_UPLOAD_REGION: auto
+  LANGFUSE_S3_MEDIA_UPLOAD_ACCESS_KEY_ID: minio
+  LANGFUSE_S3_MEDIA_UPLOAD_SECRET_ACCESS_KEY: minio-local
+  LANGFUSE_S3_MEDIA_UPLOAD_ENDPOINT: http://minio:9000
+  LANGFUSE_S3_MEDIA_UPLOAD_FORCE_PATH_STYLE: "true"
+  LANGFUSE_S3_MEDIA_UPLOAD_PREFIX: media/
+
+x-langfuse-needs: &langfuse-needs
+  db: { condition: service_healthy }
+  clickhouse: { condition: service_healthy }
+  redis: { condition: service_healthy }
+  minio: { condition: service_healthy }
+
 services:
+  # The screens, the API and the LangGraph agent
   app:
     <<: *app
     build: { context: ., target: app }
+    image: fursa-app
     ports: ["127.0.0.1:${APP_PORT:-8080}:8000"]
     restart: unless-stopped
+    depends_on: { <<: *app-needs, mcp: { condition: service_healthy } }
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')"]
       interval: 5s
       timeout: 5s
-      retries: 20
+      retries: 40
+
+  # The MCP server with the agent's tools
+  mcp:
+    <<: *app
+    image: fursa-app
+    build: { context: ., target: app }
+    command: ["python", "-m", "app.mcp_server"]
+    environment: { <<: *app-env, MCP_HOST: 0.0.0.0, MCP_PORT: "8765" }
+    ports: ["127.0.0.1:${MCP_PORT:-8765}:8765"]
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import socket; socket.create_connection(('localhost', 8765), 2)"]
+      start_period: 300s  # the first start downloads the search model
+      start_interval: 2s
+      interval: 5s
+      timeout: 5s
+      retries: 30
 
   test:
     <<: *app
     build: { context: ., target: test }
     profiles: [test]
 
+  # Data
   db:
     image: postgres:17-alpine
     environment: { POSTGRES_USER: fursa, POSTGRES_PASSWORD: "${DB_PASSWORD:-fursa}", POSTGRES_DB: fursa }
@@ -40,4 +100,58 @@ services:
     volumes: ["qdrant:/qdrant/storage"]
     healthcheck: { test: ["CMD", "bash", "-c", ":> /dev/tcp/127.0.0.1/6333"], interval: 2s, timeout: 3s, retries: 30 }
 
-volumes: { db: {}, qdrant: {}, state: {} }
+  # Langfuse: its page, its worker, and the three services it needs
+  langfuse:
+    image: docker.langfuse.com/langfuse/langfuse:4
+    profiles: [langfuse]
+    restart: unless-stopped
+    ports: ["127.0.0.1:${LANGFUSE_PORT:-3000}:3000"]
+    depends_on: *langfuse-needs
+    environment:
+      <<: *langfuse-env
+      HOSTNAME: 0.0.0.0
+      LANGFUSE_INIT_ORG_ID: fursa
+      LANGFUSE_INIT_ORG_NAME: Fursa
+      LANGFUSE_INIT_PROJECT_ID: ${LANGFUSE_PROJECT:-fursa}
+      LANGFUSE_INIT_PROJECT_NAME: Fursa agent
+      LANGFUSE_INIT_PROJECT_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-}
+      LANGFUSE_INIT_PROJECT_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-}
+      LANGFUSE_INIT_USER_EMAIL: ${LANGFUSE_EMAIL:-demo@fursa.example}
+      LANGFUSE_INIT_USER_NAME: Demo
+      LANGFUSE_INIT_USER_PASSWORD: ${LANGFUSE_PASSWORD:-fursa-local}
+    healthcheck: { test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:3000/api/public/health"], interval: 5s, timeout: 5s, retries: 60 }
+
+  langfuse-worker:
+    image: docker.langfuse.com/langfuse/langfuse-worker:4
+    profiles: [langfuse]
+    restart: unless-stopped
+    depends_on: { <<: *langfuse-needs, langfuse: { condition: service_healthy } }
+    environment: *langfuse-env
+
+  clickhouse:
+    image: docker.io/clickhouse/clickhouse-server:26.3.87.14
+    profiles: [langfuse]
+    restart: unless-stopped
+    user: "101:101"
+    environment: { CLICKHOUSE_DB: default, CLICKHOUSE_USER: clickhouse, CLICKHOUSE_PASSWORD: clickhouse }
+    volumes: ["clickhouse:/var/lib/clickhouse"]
+    healthcheck: { test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8123/ping"], interval: 3s, timeout: 5s, retries: 30 }
+
+  minio:
+    image: cgr.dev/chainguard/minio
+    profiles: [langfuse]
+    restart: unless-stopped
+    entrypoint: sh
+    command: -c 'mkdir -p /data/langfuse && minio server --address ":9000" /data'
+    environment: { MINIO_ROOT_USER: minio, MINIO_ROOT_PASSWORD: minio-local }
+    volumes: ["minio:/data"]
+    healthcheck: { test: ["CMD", "mc", "ready", "local"], interval: 3s, timeout: 5s, retries: 30 }
+
+  redis:
+    image: docker.io/redis:7
+    profiles: [langfuse]
+    restart: unless-stopped
+    command: ["--requirepass", "redis-local", "--maxmemory-policy", "noeviction"]
+    healthcheck: { test: ["CMD", "redis-cli", "-a", "redis-local", "ping"], interval: 3s, timeout: 5s, retries: 30 }
+
+volumes: { db: {}, qdrant: {}, state: {}, clickhouse: {}, minio: {} }
