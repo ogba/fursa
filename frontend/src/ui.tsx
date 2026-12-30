@@ -1,8 +1,8 @@
 /** Small parts that every page uses. */
 import { AlertTriangle, Check, Clock, Info, Loader, Play, X, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type CSSProperties, type ReactNode } from "react";
 import { analyse, useAction, type Decision, type RunStatus, type Settings } from "./api";
-import { t, tx } from "./i18n";
+import { daysUntil, t, tx } from "./i18n";
 import * as words from "./words";
 
 type Tone = "good" | "info" | "warn" | "bad" | "calm";
@@ -20,10 +20,16 @@ export const Problem = ({ text }: { text: string }) => text ? <p className="noti
 export const Note = ({ children, tone = "info" }: { children: ReactNode; tone?: Tone }) => <div className={`notice ${tone}`}><Info size={18} aria-hidden /><div>{children}</div></div>;
 export const Loading = () => <p className="quiet loading" role="status"><Loader size={16} className="spin" aria-hidden /> {t("Loading…")}</p>;
 
-export function Title({ children, note, side }: { children: ReactNode; note?: ReactNode; side?: ReactNode }) {
+/** The logo of the organisation, taken from the file itself. Without one, we show the first letters. */
+export const Logo = ({ of, size = 52 }: { of: { logo?: string; agency: string }; size?: number }) => <span className="orglogo" style={{ "--logo": `${size}px` } as CSSProperties} aria-hidden>
+  {of.logo ? <img src={of.logo} alt="" /> : <b style={{ fontSize: size * 0.36 }}>{of.agency.split(/\s+/).slice(0, 2).map((w) => w[0]).join("").toUpperCase() || "?"}</b>}</span>;
+
+export const Left = ({ until }: { until: string }) => { const n = daysUntil(until); return <small className={n <= 14 ? "soon" : ""}>{n < 0 ? t("Closed") : t("Days left: {n}", { n })}</small>; };
+
+export function Title({ children, note, side, logo }: { children: ReactNode; note?: ReactNode; side?: ReactNode; logo?: { logo?: string; agency: string } }) {
   const head = useRef<HTMLHeadingElement>(null);
   useEffect(() => { document.title = `${head.current?.textContent} · ${t("Fursa")}`; });  // the browser tab names the page
-  return <header className="title"><div><h1 ref={head}>{children}</h1>{note && <p className="lead">{note}</p>}</div>{side && <div className="buttons">{side}</div>}</header>;
+  return <header className="title">{logo && <Logo of={logo} size={64} />}<div><h1 ref={head}>{children}</h1>{note && <p className="lead">{note}</p>}</div>{side && <div className="buttons">{side}</div>}</header>;
 }
 
 /** Where you are: choose, watch, decide. */

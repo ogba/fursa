@@ -1,9 +1,10 @@
 /** One analysis: first the live steps, then the result. Old ones can be played again. */
-import { Download, ExternalLink, Play, Printer } from "lucide-react";
+import { Download, ExternalLink, FileText, Play, Printer } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, useAction, useData, useRun, type Run, type Settings, type Tender } from "./api";
 import Flow from "./Flow";
-import { both, t, time } from "./i18n";
+import { both, num, t, time } from "./i18n";
+import { PaperPanel } from "./Paper";
 import Result from "./Result";
 import Timeline from "./Timeline";
 import { Analyse, Loading, Problem, Status, Steps, Title } from "./ui";
@@ -18,6 +19,7 @@ function Loaded({ run, steps, loaded, setRun, tab, settings }: { run: Run; steps
   const { data: tender, error } = useData<Tender>(`/tenders/${run.tender_id}`);
   const [shown, setShown] = useState<number | null>(null);  // while an old run plays again: how many steps are visible
   const { busy, error: problem, run: act } = useAction();
+  const [paper, setPaper] = useState<{ page?: number; mark?: string } | null>(null);
   const playing = shown !== null;
   useEffect(() => {
     if (shown === null) return;
@@ -34,15 +36,16 @@ function Loaded({ run, steps, loaded, setRun, tab, settings }: { run: Run; steps
   return <>
     <Steps now={running || !ready ? 2 : run.status === "waiting" ? 3 : 4} />
     <Title note={<><Status is={run.status} /> <span>{both(tender, "agency")} · {t("Analysis {n}", { n: run.number })} · {time(run.created_at)}</span></>}
-      side={!running && <Analyse tender={run.tender_id} settings={settings} again />}>{both(tender, "title")}</Title>
+      logo={tender}
+      side={<><button onClick={() => setPaper({})}><FileText size={17} aria-hidden /> {t("Open the document")}</button>{!running && <Analyse tender={run.tender_id} settings={settings} again />}</>}>{both(tender, "title")}</Title>
     {run.status === "stopped" && <><Problem text={run.error} /><p className="buttons again"><button className="main" disabled={busy} onClick={() => act(async () => setRun(await api(`/runs/${run.id}/continue`, "POST")))}>{t("Continue")}</button></p></>}
     <Problem text={problem} />
     {ready && <nav className="tabs" aria-label={t("This analysis")}>{tabs("result", t("The result"))}{tabs("steps", t("How the agent got there"))}</nav>}
 
-    {view === "result" ? loaded && <Result run={run} tender={tender} steps={steps} setRun={setRun} /> : <div className="live">
+    {view === "result" ? loaded && <Result run={run} tender={tender} steps={steps} setRun={setRun} openAt={(page, mark) => setPaper({ page, mark })} /> : <div className="live">
       <div className="stay">
         <Flow steps={visible} working={running || playing} />
-        <p className="under">{run.mode === "live" ? t("Thinking: the AI model") : t("Thinking: built-in rules")}{run.usage.input ? ` · ${t("{n} tokens", { n: run.usage.input + run.usage.output })}` : ""}{!running && ` · ${t("{n} seconds", { n: run.seconds })}`}</p>
+        <p className="under">{run.mode === "live" ? t("Thinking: the AI model") : t("Thinking: built-in rules")}{run.usage.input ? ` · ${t("{n} tokens", { n: num(run.usage.input + run.usage.output) })}` : ""}{!running && ` · ${t("{n} seconds", { n: run.seconds })}`}</p>
         {run.trace && <p className="under"><a href={run.trace} target="_blank" rel="noreferrer">{t("See the full record in Langfuse")} <ExternalLink size={14} aria-hidden /></a></p>}
       </div>
       <section className="card" aria-live="off"><div className="between"><h2>{t("Step by step")}</h2>
@@ -51,6 +54,7 @@ function Loaded({ run, steps, loaded, setRun, tab, settings }: { run: Run; steps
         {ready && !playing && <a className="button main full" href={`#/runs/${run.id}/result`}>{t("See the result")}</a>}
       </section>
     </div>}
+    {paper && <PaperPanel tender={tender} {...paper} close={() => setPaper(null)} />}
     {view === "result" && <p className="buttons files">
       <a className="button" href={`/api/runs/${run.id}/download`} download><Download size={17} aria-hidden /> {t("Download everything")}</a>
       <button onClick={() => print()}><Printer size={17} aria-hidden /> {t("Print or save as PDF")}</button>

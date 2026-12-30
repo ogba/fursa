@@ -53,7 +53,7 @@ function Root() {
     </header>
     <main id="main" ref={main} tabIndex={-1}>
       {pages[page] ? pages[page]() : <><Title note={t("This link does not lead anywhere.")}>{t("Page not found")}</Title><a className="button main" href="#/">{t("Go to the tenders")}</a></>}
-      <footer>{t("Everything here is mock data: the tenders, the rules, the company and the past bids.")}</footer>
+      <footer>{t("The real tenders are public documents. Our company, the rules, the partners and the past bids are invented.")}</footer>
     </main>
   </>;
 }

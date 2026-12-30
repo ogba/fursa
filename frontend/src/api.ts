@@ -7,7 +7,8 @@ export type Mode = "live" | "offline";
 export type ShortRun = { id: string; tender_id: string; number: number; status: RunStatus; mode: Mode; created_at: string; seconds: number; decision: Decision | null };
 export type Tender = {
   id: string; title: string; title_ar: string; agency: string; agency_ar: string; short: string; short_ar: string; field: string;
-  value: number | null; months: number | null; closing: string | null; own_file?: boolean; runs: ShortRun[]; document: string; requirements: { id: string; text: string }[];
+  value: number | null; months: number | null; closing: string | null; own_file?: boolean; reference: string | null; issued: string | null; logo?: string; practice?: boolean; source?: string;
+  file: { name: string; size: number; pages: number; pdf: boolean }; runs: ShortRun[]; document: string; requirements: { id: string; text: string; page: number }[];
 };
 /** One step of a run. "kind" says which one, the rest depends on it. */
 export type Step = { id: number; at: string; kind: "node" | "tool_call" | "tool_result" | "returned" | "accepted" | "decision" | "stopped"; [key: string]: any };

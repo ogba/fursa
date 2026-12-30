@@ -19,7 +19,7 @@ export const agree = (d: Decision, price?: number) => ({
 })[d];
 
 export const tool = (name: string) => ({
-  read_tender: t("Read the tender"), search_rules: t("Search the rules"), check_certificates: t("Check our certificates"), check_team: t("Check our people"),
+  read_tender: t("Read the tender"), note_requirements: t("List the requirements"), search_rules: t("Search the rules"), check_certificates: t("Check our certificates"), check_team: t("Check our people"),
   check_projects: t("Check our past projects"), find_partner: t("Look for a partner"), calculate_profit: t("Calculate the profit"),
   compare_ways_to_deliver: t("Compare ways to do the work"), predict_win_chance: t("Predict the chance to win"), submit_answer: t("Hand in the answer"),
 } as Record<string, string>)[name] ?? name;
@@ -28,7 +28,8 @@ export const tool = (name: string) => ({
 export function found(name: string, r: any): { text: string; ok: boolean } {
   if (r.error) return { text: tx(r.error), ok: false };
   switch (name) {
-    case "read_tender": return { text: t("Mandatory requirements in the document: {n}", { n: r.requirement_ids.length }), ok: true };
+    case "read_tender": return { text: r.requirement_ids.length ? t("Mandatory requirements in the document: {n}", { n: r.requirement_ids.length }) : t("The requirements are not numbered, so the agent looks for them"), ok: true };
+    case "note_requirements": return { text: t("Found {n} requirements. Each one is really in the document.", { n: r.requirements.length }), ok: true };
     case "search_rules": return { text: t("Found: {rules}", { rules: list(r.rules.map((x: any) => (document.documentElement.lang === "ar" && x.title_ar) || x.title)) }), ok: true };
     case "check_certificates": return r.met ? { text: t("All valid: {names}", { names: list(r.certificates.map((c: any) => tx(c.certificate))) }), ok: true }
       : { text: t("Missing: {names}", { names: list(r.certificates.filter((c: any) => !c.valid).map((c: any) => tx(c.certificate))) }), ok: false };
