@@ -47,7 +47,7 @@ export const sar = (n: number) => {
   const amount = figure(num(Math.round(n)));
   return lang === "ar" ? `${amount} ر.س` : `SAR ${amount}`;
 };
-export const pct = (n: number) => figure(`${n}%`);
+export const pct = (n: number) => figure(`${n}%`.replace("-", "−"));
 /** Text that keeps its own direction inside a sentence, such as a name or "M3". */
 export const own = (text: string) => `\u2068${text}\u2069`;
 export const day = (iso: string) =>
