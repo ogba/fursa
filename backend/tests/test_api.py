@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app import main, setup
 from app.mcp import tools
+from app.mcp.tool_inputs import RoleMonths
 
 
 @pytest.fixture
@@ -74,7 +75,7 @@ def test_you_can_change_the_money_rules(web, analyse):
         "target_margin_pct": 25,
     }
     assert web.put("/api/company/finance", json=rules).json()["finance"]["target_margin_pct"] == 25
-    team = [tools.RoleMonths(role="Cloud Engineer", people=1, months=3)]
+    team = [RoleMonths(role="Cloud Engineer", people=1, months=3)]
     assert tools.calculate_profit("T-201", team, 0, 0, "")["margin_pct"] == 25
     assert web.put("/api/company/finance", json=rules | {"min_margin_pct": 30}).status_code == 422
     assert web.put("/api/company/finance", json=rules | {"overhead_pct": -1}).status_code == 422

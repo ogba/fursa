@@ -101,7 +101,7 @@ export default function How({ settings }: { settings: Settings | null }) {
             "The AI model does not have the last word. Plain code compares its answer with what the tools found: every requirement, every number, every quoted rule. A wrong answer goes back to the agent.",
           )}
         </p>
-        <code dir="ltr">backend/app/agent/answer.py</code>
+        <code dir="ltr">backend/app/agent/guardrails.py</code>
       </section>
     </>
   );

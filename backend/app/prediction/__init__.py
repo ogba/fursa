@@ -1,1 +1,1 @@
-"""The model that predicts the chance to win, with scikit-learn."""
+"""Machine learning: predict the chance to win a tender."""
