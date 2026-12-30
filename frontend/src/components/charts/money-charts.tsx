@@ -16,12 +16,15 @@ export function listCosts(cost: any): { name: string; amount: number }[] {
   ].filter((part) => part.amount > 0);
 }
 
-const ROW_HEIGHT = 34;
+/** The height of one row. The slides are compact, so they fit on a laptop without scrolling. */
+const COST_ROW = { normal: 34, compact: 26 };
+const MARGIN_ROW = { normal: 52, compact: 37 };
+type Size = "normal" | "compact";
 /** Phones have less room, so the names get less and the numbers get more. */
 const getNameWidth = (isMobile: boolean) => (isMobile ? 104 : 152);
 
 /** From the price at the top, each cost takes a piece away. What is left at the bottom is the profit. */
-export function PriceToProfitChart({ cost }: { cost: any }) {
+export function PriceToProfitChart({ cost, size = "normal" }: { cost: any; size?: Size }) {
   const isArabic = getLang() === "ar";
   const isMobile = useIsMobile();
   const nameWidth = getNameWidth(isMobile);
@@ -61,7 +64,7 @@ export function PriceToProfitChart({ cost }: { cost: any }) {
         config={{}}
         dir="ltr"
         className="aspect-auto w-full"
-        style={{ height: rows.length * ROW_HEIGHT }}
+        style={{ height: rows.length * COST_ROW[size] }}
         aria-hidden
       >
         <BarChart data={rows} layout="vertical" margin={{ top: 0, bottom: 0, left: 0, right: 0 }} barSize={16}>
@@ -74,6 +77,7 @@ export function PriceToProfitChart({ cost }: { cost: any }) {
           />
           <YAxis
             type="category"
+            interval={0} // show every name
             dataKey="name"
             orientation={isArabic ? "right" : "left"}
             width={nameWidth}
@@ -121,7 +125,7 @@ export const uniqueWays = (ways: any[]): Way[] => [
 ];
 
 /** The margin of each way to work. The dashed line is the lowest margin we accept. */
-export function MarginChart({ ways, minimum }: { ways: Way[]; minimum: number }) {
+export function MarginChart({ ways, minimum, size = "normal" }: { ways: Way[]; minimum: number; size?: Size }) {
   const isArabic = getLang() === "ar";
   const isMobile = useIsMobile();
   const nameWidth = getNameWidth(isMobile);
@@ -137,7 +141,7 @@ export function MarginChart({ ways, minimum }: { ways: Way[]; minimum: number })
         config={{}}
         dir="ltr"
         className="aspect-auto w-full"
-        style={{ height: rows.length * 52 + 22 }}
+        style={{ height: rows.length * MARGIN_ROW[size] + 22 }}
         aria-hidden
       >
         <BarChart data={rows} layout="vertical" margin={{ top: 22, bottom: 0, left: 0, right: 0 }} barSize={16}>
@@ -149,6 +153,7 @@ export function MarginChart({ ways, minimum }: { ways: Way[]; minimum: number })
           />
           <YAxis
             type="category"
+            interval={0} // show every name
             dataKey="name"
             orientation={isArabic ? "right" : "left"}
             width={nameWidth}
