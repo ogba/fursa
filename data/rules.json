@@ -1,0 +1,98 @@
+[
+ {
+  "id": "RULE-1",
+  "number": 1,
+  "title": "Papers every bidder needs",
+  "title_ar": "الوثائق المطلوبة من كل متنافس",
+  "text": "Every bidder must hold a valid Commercial Registration, Zakat Certificate, GOSI Certificate and Nitaqat Certificate on the day the offers are opened.",
+  "text_ar": "يجب أن يحمل كل متنافس سجلًا تجاريًا وشهادة زكاة وشهادة تأمينات وشهادة نطاقات سارية في يوم فتح العروض."
+ },
+ {
+  "id": "RULE-2",
+  "number": 2,
+  "title": "Mandatory requirements",
+  "title_ar": "المتطلبات الإلزامية",
+  "text": "An offer that misses one mandatory requirement is excluded. The agency does not score it.",
+  "text_ar": "يُستبعد العرض الذي ينقصه متطلب إلزامي واحد، ولا تقيّمه الجهة."
+ },
+ {
+  "id": "RULE-3",
+  "number": 3,
+  "title": "Working with a partner",
+  "title_ar": "العمل مع شريك",
+  "text": "A bidder may give part of the work to one partner. The partner's share may not be more than 30% of the contract value. The agency must agree in writing before the work starts.",
+  "text_ar": "يجوز للمتنافس إسناد جزء من العمل إلى شريك واحد. لا تتجاوز حصة الشريك 30% من قيمة العقد. ويجب أن توافق الجهة كتابيًا قبل بدء العمل."
+ },
+ {
+  "id": "RULE-4",
+  "number": 4,
+  "title": "Licences the bidder itself must hold",
+  "title_ar": "التراخيص المطلوبة من المتنافس نفسه",
+  "text": "When a tender says the bidder itself must hold a licence, a licence held by a partner is not accepted.",
+  "text_ar": "إذا نصت المنافسة على أن يحمل المتنافس نفسه ترخيصًا، فلا يُقبل ترخيص الشريك."
+ },
+ {
+  "id": "RULE-5",
+  "number": 5,
+  "title": "Questions before the closing date",
+  "title_ar": "الأسئلة قبل موعد الإغلاق",
+  "text": "A bidder may send questions about unclear or missing information until 10 days before the closing date. The agency sends its answers to all bidders.",
+  "text_ar": "يجوز للمتنافس إرسال أسئلة عن المعلومات الناقصة أو غير الواضحة حتى 10 أيام قبل موعد الإغلاق. وترسل الجهة إجاباتها إلى جميع المتنافسين."
+ },
+ {
+  "id": "RULE-6",
+  "number": 6,
+  "title": "Bid guarantee",
+  "title_ar": "الضمان الابتدائي",
+  "text": "Each offer comes with a bank guarantee of 1% of the price. The agency returns it to bidders who do not win.",
+  "text_ar": "يُرفق بكل عرض ضمان بنكي بنسبة 1% من السعر، وتعيده الجهة إلى من لم يفز."
+ },
+ {
+  "id": "RULE-7",
+  "number": 7,
+  "title": "Performance guarantee",
+  "title_ar": "الضمان النهائي",
+  "text": "The winner gives a bank guarantee of 5% of the contract value within 15 days of winning.",
+  "text_ar": "يقدم الفائز ضمانًا بنكيًا بنسبة 5% من قيمة العقد خلال 15 يومًا من الترسية."
+ },
+ {
+  "id": "RULE-8",
+  "number": 8,
+  "title": "Price of the offer",
+  "title_ar": "سعر العرض",
+  "text": "The price must include all costs and taxes. A bidder may not change the price after the offers are opened.",
+  "text_ar": "يجب أن يشمل السعر جميع التكاليف والضرائب، ولا يجوز تغييره بعد فتح العروض."
+ },
+ {
+  "id": "RULE-9",
+  "number": 9,
+  "title": "Late delivery",
+  "title_ar": "التأخر في التنفيذ",
+  "text": "The agency may take a penalty of 1% of the contract value for each week of delay, up to 10%.",
+  "text_ar": "للجهة أن تحسم غرامة 1% من قيمة العقد عن كل أسبوع تأخير، وبحد أقصى 10%."
+ },
+ {
+  "id": "RULE-10",
+  "number": 10,
+  "title": "Payments",
+  "title_ar": "الدفعات",
+  "text": "The agency pays each invoice within 60 days after it accepts the work.",
+  "text_ar": "تدفع الجهة كل فاتورة خلال 60 يومًا من قبول الأعمال."
+ },
+ {
+  "id": "RULE-11",
+  "number": 11,
+  "title": "Data protection",
+  "title_ar": "حماية البيانات",
+  "text": "Personal data must stay inside the Kingdom. The contractor deletes its copies when the contract ends.",
+  "text_ar": "يجب أن تبقى البيانات الشخصية داخل المملكة، ويحذف المتعاقد نسخه عند انتهاء العقد."
+ },
+ {
+  "id": "RULE-12",
+  "number": 12,
+  "title": "Cancelling a tender",
+  "title_ar": "إلغاء المنافسة",
+  "text": "The agency may cancel a tender before it chooses a winner. It returns the guarantees to all bidders.",
+  "text_ar": "للجهة إلغاء المنافسة قبل الترسية، وتعيد الضمانات إلى جميع المتنافسين."
+ }
+]

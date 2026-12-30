@@ -1,0 +1,34 @@
+MOCK TENDER DOCUMENT. Made for this demo.
+
+Question assistant for hospital staff
+Nakheel Health Group
+
+1. Introduction
+Nakheel Health Group runs 6 hospitals. Nurses and doctors lose time when they look for internal rules. The group wants an AI assistant that answers from its own documents.
+
+2. Scope of work
+- Build an assistant for hospital staff, in Arabic and English
+- Show the source of every answer
+- Connect to the document system
+- Train 20 employees and support the service for 2 months
+
+3. Mandatory requirements
+M1. The bidder must hold a valid Commercial Registration and Nitaqat Certificate.
+M2. The bidder must hold a valid ISO 27001 certificate.
+M3. At least 1 Project Manager, 2 AI Engineers and 1 Data Engineer must be available at the start.
+M4. At least 1 completed project in generative AI.
+
+4. Contract
+Contract value: SAR 2,200,000
+Duration: 8 months
+Team: 1 Project Manager, 2 AI Engineers, 1 Data Engineer, 1 Software Engineer
+Other costs: SAR 150,000
+
+5. How offers are scored
+- Technical offer: 60 points
+- Price: 40 points
+- An offer needs at least 42 technical points to continue
+
+6. Dates
+- Questions close: 10 days before the closing date
+- Closing date: 2027-03-14
