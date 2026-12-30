@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import main, tracing
+from app.config import settings
 
 
 @pytest.fixture
@@ -15,7 +16,7 @@ def web():
 
 
 def test_choose_watch_decide_and_download(web, analyse):
-    assert len(web.get("/api/tenders").json()) == 6
+    assert len(web.get("/api/tenders").json()) == 9
     run_id = analyse("T-101")
     feed = web.get(f"/api/runs/{run_id}/events").text
     assert "read_tender" in feed and "event: done" in feed
@@ -33,10 +34,20 @@ def test_history_knows_the_last_result(web, analyse):
 
 
 def test_your_own_file(web):
-    good = web.post("/api/tenders", files={"file": ("a.txt", web.get("/api/example-file").content)})
+    good = web.post("/api/tenders", files={"file": ("a.pdf", (settings().data_dir / "documents" / "example-tender.pdf").read_bytes())})
     assert good.json() == {"id": "MY-1"}
     assert web.get("/api/tenders/MY-1").json()["requirements"][0]["id"] == "M1"
+    file = web.get("/api/tenders/MY-1/file")
+    assert file.content.startswith(b"%PDF") and file.headers["content-type"] == "application/pdf"
     assert web.post("/api/tenders", files={"file": ("a.docx", b"x" * 200)}).status_code == 422
+
+
+def test_real_files_come_with_their_logo(web):
+    for name in web.get("/api/example-files").json():
+        tender_id = web.post("/api/tenders", files={"file": (name, web.get(f"/api/example-files/{name}").content)}).json()["id"]
+        assert web.get(web.get(f"/api/tenders/{tender_id}").json()["logo"]).content.startswith(b"\x89PNG")
+    assert web.get("/api/example-files/README.md").status_code == 404
+    assert web.get("/api/tenders/T-201/logo").status_code == 200
 
 
 def test_problems_have_clear_answers(web):
@@ -48,7 +59,7 @@ def test_problems_have_clear_answers(web):
 
 def test_health_and_tools(web):
     assert web.get("/api/health").json()["MCP server"] == "ok"
-    assert len(web.get("/api/tools").json()) == 9
+    assert len(web.get("/api/tools").json()) == 10
 
 
 def test_langfuse_gets_nested_steps(analyse, monkeypatch):

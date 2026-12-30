@@ -3,19 +3,28 @@ export default {
   // Frame
   "Fursa": "فرصة", "Skip to the content": "انتقل إلى المحتوى", "Main menu": "القائمة الرئيسية", "Tenders": "المنافسات", "History": "السجل", "Our company": "شركتنا", "How it works": "كيف يعمل",
   "This link does not lead anywhere.": "هذا الرابط لا يؤدي إلى صفحة.", "Page not found": "الصفحة غير موجودة", "Go to the tenders": "اذهب إلى المنافسات", "Loading…": "جارٍ التحميل…",
-  "Everything here is mock data: the tenders, the rules, the company and the past bids.": "كل البيانات هنا تجريبية: المنافسات والقواعد والشركة والعروض السابقة.",
+  "The real tenders are public documents. Our company, the rules, the partners and the past bids are invented.": "المنافسات الحقيقية وثائق عامة. أما شركتنا والقواعد والشركاء والعروض السابقة فهي من خيالنا.",
   "We can't reach the Fursa server. Check that Docker is running, then try again.": "لا يمكن الوصول إلى خادم فرصة. تأكد أن Docker يعمل ثم حاول مرة أخرى.", "Something went wrong. Please try again.": "حدث خطأ. حاول مرة أخرى.",
   "Choose a tender": "اختر منافسة", "Watch the agent": "شاهد الوكيل", "You decide": "أنت تقرر", "Start the agent": "شغّل الوكيل", "Analyse again": "حلّل مرة أخرى",
 
   // Choose
-  "Which tender should the agent check?": "أي منافسة يفحصها الوكيل؟",
-  "Choose one. The AI agent reads it, checks our company, and tells you if we should bid. You see every step.": "اختر واحدة. يقرؤها الوكيل الذكي ويفحص شركتنا، ثم يخبرك هل ندخلها. وترى كل خطوة.",
-  "Value": "القيمة", "Closes": "الإغلاق", "Not written": "غير مذكور", "Last result:": "آخر نتيجة:", "Not checked yet": "لم تُفحص بعد", "Use your own file": "استخدم ملفك", "A text or PDF file, in English. The agent reads it the same way.": "ملف نصي أو PDF بالإنجليزية. يقرؤه الوكيل بالطريقة نفسها.",
-  "Reading…": "جارٍ القراءة…", "Choose a file": "اختر ملفًا", "Download an example file to try": "حمّل ملفًا تجريبيًا للتجربة",
+  "Which tender should we bid for?": "أي منافسة ندخل؟",
+  "Choose a tender. The agent reads the document, checks our company, and gives you a clear answer. You see every step.": "اختر منافسة. يقرأ الوكيل المستند ويفحص شركتنا، ثم يعطيك إجابة واضحة. وترى كل خطوة.",
+  "Value": "القيمة", "Closes": "الإغلاق", "Not written": "غير مذكور", "Last result": "آخر نتيجة", "Not checked yet": "لم تُفحص بعد", "Use your own file": "استخدم ملفك", "PDF or text, in English. Drop it here, or choose it.": "ملف PDF أو نصي بالإنجليزية. أفلته هنا أو اختره.",
+  "Reading…": "جارٍ القراءة…", "Choose a file": "اختر ملفًا", "Nothing at hand? Download a real tender, then choose it here:": "لا يوجد لديك ملف؟ حمّل منافسة حقيقية ثم اخترها هنا:",
+  "Practice tenders": "منافسات للتدريب", "Invented examples, one for each kind of answer": "أمثلة من خيالنا، واحد لكل نوع من الإجابات", "We name the price": "نحن نحدد السعر", "The agent finds them": "يستخرجها الوكيل",
+  "Public document": "وثيقة عامة", "See it on their website": "شاهدها في موقعهم", "Our price, estimated": "سعرنا التقديري", "The agent found no clear requirements in the document.": "لم يجد الوكيل متطلبات واضحة في الوثيقة.",
+  "The tender gives no budget. The agent planned this team, and the price follows from it: {team}.": "لا تذكر المنافسة ميزانية. خطط الوكيل لهذا الفريق، والسعر مبني عليه: {team}.", "{people} × {role}, {months} months": "{people} × {role}، {months} أشهر",
+  "List the requirements": "استخراج المتطلبات", "The requirements are not numbered, so the agent looks for them": "المتطلبات غير مرقمة، لذلك يبحث الوكيل عنها", "Found {n} requirements. Each one is really in the document.": "عدد المتطلبات: {n}. كل واحد منها موجود فعلًا في الوثيقة.",
+
+  // The document
+  "The tender document": "مستند المنافسة", "The file can't be shown here. You can still download it.": "لا يمكن عرض الملف هنا، لكن يمكنك تحميله.", "Pages: {n}": "الصفحات: {n}", "Pages": "الصفحات", "Page {n}": "الصفحة {n}", "Previous page": "الصفحة السابقة", "Next page": "الصفحة التالية", "Smaller": "أصغر", "Bigger": "أكبر",
+  "Open in a new tab": "افتح في صفحة جديدة", "Download the file": "حمّل الملف", "Close": "إغلاق", "Open the document": "افتح المستند", "See it on page {n}": "شاهده في الصفحة {n}",
 
   // One tender
-  "closes {date}": "تغلق في {date}", "The full document": "المستند كاملًا", "Check it again": "افحصها مرة أخرى", "Let the agent check it": "دع الوكيل يفحصها",
-  "The agent reads this document, checks our people, papers and costs, and gives advice. It takes about a minute.": "يقرأ الوكيل هذا المستند، ويفحص موظفينا ووثائقنا وتكاليفنا، ثم ينصحك. يستغرق ذلك نحو دقيقة.",
+  "Closed": "مغلقة", "Days left: {n}": "الأيام المتبقية: {n}", "Tender": "المنافسة", "Reference {n}": "الرقم المرجعي {n}", "Your file": "ملفك", "Contract length": "مدة العقد", "{n} months": "{n} أشهر", "Published": "تاريخ النشر", "Requirements": "المتطلبات", "It takes under a minute, and you see every step.": "يستغرق أقل من دقيقة، وترى كل خطوة.",
+  "Check it again": "افحصها مرة أخرى", "Let the agent check it": "دع الوكيل يفحصها",
+  "The agent reads this document, then checks our people, certificates and costs.": "يقرأ الوكيل هذا المستند، ثم يفحص موظفينا وشهاداتنا وتكاليفنا.",
   "There is no OpenAI key, so simple built-in rules do the thinking. The tools, the checks and the record are real.": "لا يوجد مفتاح OpenAI، لذلك تقوم قواعد بسيطة مدمجة بالتفكير. الأدوات والفحوص والسجل حقيقية.",
   "The AI model {model} does the thinking.": "يقوم النموذج {model} بالتفكير.", "Earlier analyses": "التحليلات السابقة",
 
@@ -52,7 +61,7 @@ export default {
 
   // Result
   "Our team": "فريقنا", "Other costs": "تكاليف أخرى", "The partner's share": "حصة الشريك", "The agent's advice": "نصيحة الوكيل", "Contract value": "قيمة العقد", "Our total cost": "تكلفتنا الإجمالية", "Margin": "الهامش", "minimum {n}": "الحد الأدنى {n}", "Chance to win": "فرصة الفوز", "from {n} mock bids": "من {n} عرض تجريبي",
-  "Last time the advice was:": "كانت النصيحة في المرة السابقة:", "What the tender asks for": "ما تطلبه المنافسة", "The sentence is too open to check.": "الجملة عامة جدًا ولا يمكن فحصها.", "The document has no numbered requirements.": "لا يحتوي المستند على متطلبات مرقمة.", "The money": "المال", "Total cost": "إجمالي التكلفة", "Profit": "الربح",
+  "Last time the advice was:": "كانت النصيحة في المرة السابقة:", "What the tender asks for": "ما تطلبه المنافسة", "The sentence is too open to check.": "الجملة عامة جدًا ولا يمكن فحصها.", "The money": "المال", "Total cost": "إجمالي التكلفة", "Profit": "الربح",
   "Other ways to do the work": "طرق أخرى للتنفيذ", "margin {n}": "الهامش {n}", "The partner": "الشريك", "Questions for the agency": "أسئلة للجهة", "Risks": "المخاطر", "Next steps": "الخطوات التالية", "The rule: {title}": "القاعدة: {title}",
   "The agent only gives advice. It never sends anything.": "الوكيل ينصح فقط، ولا يرسل أي شيء.", "Disagree": "لا أوافق", "Ask the agent to look again": "اطلب من الوكيل إعادة النظر", "Why do you disagree?": "لماذا لا توافق؟", "What should it look at?": "ما الذي يجب أن ينظر فيه؟", "For example: how can a bidder use a partner?": "مثال: كيف يمكن لمقدم العرض الاستعانة بشريك؟",
   "The built-in rules can't answer in words. They search the rulebook with your question and compare the costs again.": "القواعد المدمجة لا تستطيع الإجابة بالكلام. تبحث بسؤالك في كتاب القواعد وتقارن التكاليف مرة أخرى.", "Send": "إرسال",
@@ -78,7 +87,7 @@ export default {
   "Review the price with sales.": "راجع السعر مع المبيعات.", "Prepare the offer with the new price.": "جهّز العرض بالسعر الجديد.", "We would lose money.": "سنخسر المال.",
 
   // Problems from the server
-  "Please use a .txt, .md or .pdf file.": "استخدم ملف txt أو md أو pdf.", "I can't open this file. It may be damaged or locked.": "لا يمكن فتح هذا الملف. قد يكون تالفًا أو مقفلًا.", "I can't find enough text in this file. A scanned picture does not work.": "لا يوجد نص كافٍ في هذا الملف. الصور الممسوحة لا تعمل.", "This file is too big.": "الملف كبير جدًا.",
+  "Please use a .pdf, .txt or .md file.": "استخدم ملف txt أو md أو pdf.", "I can't open this file. It may be damaged or locked.": "لا يمكن فتح هذا الملف. قد يكون تالفًا أو مقفلًا.", "I can't find enough text in this file. A scanned picture does not work.": "لا يوجد نص كافٍ في هذا الملف. الصور الممسوحة لا تعمل.", "This file is too big.": "الملف كبير جدًا.",
   "I can't find that tender.": "لا يمكن العثور على هذه المنافسة.", "I can't find that run.": "لا يمكن العثور على هذا التحليل.", "The agent is still working. Wait for it to finish.": "الوكيل ما زال يعمل. انتظر حتى ينتهي.", "The agent is already working on this.": "الوكيل يعمل على هذا بالفعل.", "This run is not waiting for a decision.": "هذا التحليل لا ينتظر قرارًا.",
   "The MCP server with the tools does not answer. Check that it is running, then press Continue.": "خادم MCP الذي يحوي الأدوات لا يستجيب. تأكد أنه يعمل ثم اضغط أكمل.", "The server restarted during the analysis.": "أُعيد تشغيل الخادم أثناء التحليل.", "Something broke on our side. The steps so far are saved. Press Continue to try again.": "حدث خلل لدينا. الخطوات محفوظة. اضغط أكمل للمحاولة مرة أخرى.",
 };

@@ -11,7 +11,80 @@
   "closing": "2027-02-14",
   "short": "An assistant that answers residents in Arabic and English, day and night.",
   "short_ar": "مساعد يجيب السكان بالعربية والإنجليزية على مدار الساعة.",
-  "document": "MOCK TENDER DOCUMENT. Made for this demo.\n\nAI assistant for city services\nRimal City Council\n\n1. Introduction\nRimal City Council receives about 40,000 questions a month by phone. Residents wait 25 minutes on average. The council wants an AI assistant that answers common questions and passes hard ones to a person.\n\n2. Scope of work\n- Build an assistant for the website and the mobile app\n- Answer from the council's own documents, and show the source\n- Pass a conversation to an employee when the assistant is not sure\n- Connect to the council's request system\n- Train 30 employees and support the service for 3 months\n\n3. Mandatory requirements\nM1. The bidder must hold a valid Commercial Registration and Nitaqat Certificate.\nM2. The bidder must hold a valid ISO 27001 certificate.\nM3. At least 1 Project Manager, 3 AI Engineers and 2 Data Engineers must be available at the start.\nM4. At least 2 completed projects in generative AI.\n\n4. Contract\nContract value: SAR 3,600,000\nDuration: 10 months\nTeam: 1 Project Manager, 3 AI Engineers, 2 Data Engineers, 1 Software Engineer\nOther costs: SAR 250,000\n\n5. How offers are scored\n- Technical offer: 60 points\n- Price: 40 points\n- An offer needs at least 42 technical points to continue\n\n6. Dates\n- Questions close: 10 days before the closing date\n- Closing date: 2027-02-14"
+  "reference": "RCC-2026-0418",
+  "issued": "2026-12-20",
+  "color": "#0f5c6e",
+  "background": [
+   "Rimal City Council serves 620,000 residents through one call centre and 14 service offices. The call centre receives about 40,000 questions a month. Residents wait 25 minutes on average, and most questions are about the same 60 topics.",
+   "The council wants an AI assistant that answers these common questions at any hour, in Arabic and English, and passes hard questions to an employee."
+  ],
+  "scope": [
+   [
+    "Assistant for residents",
+    "Build one assistant for the council website and the mobile app."
+   ],
+   [
+    "Answers with a source",
+    "Answer only from the council's own documents, and show the source of every answer."
+   ],
+   [
+    "Hand over to a person",
+    "Pass the conversation to an employee when the assistant is not sure, with the full history."
+   ],
+   [
+    "Connection to the request system",
+    "Let residents open a request and follow its status inside the conversation."
+   ],
+   [
+    "Training and support",
+    "Train 30 employees, and support the service for 3 months after launch."
+   ]
+  ],
+  "deliverables": [
+   [
+    "Project plan and content review",
+    "Month 1"
+   ],
+   [
+    "First version for 10 topics",
+    "Month 3"
+   ],
+   [
+    "Full assistant, connected to the request system",
+    "Month 6"
+   ],
+   [
+    "Public launch and training",
+    "Month 7"
+   ],
+   [
+    "Support period and final report",
+    "Month 10"
+   ]
+  ],
+  "levels": [
+   [
+    "Availability of the assistant",
+    "99.5% each month"
+   ],
+   [
+    "Time to answer",
+    "Under 5 seconds"
+   ],
+   [
+    "Correct answers in the monthly sample",
+    "At least 90%"
+   ]
+  ],
+  "requirements": [
+   "The bidder must hold a valid Commercial Registration and Nitaqat Certificate.",
+   "The bidder must hold a valid ISO 27001 certificate.",
+   "At least 1 Project Manager, 3 AI Engineers and 2 Data Engineers must be available at the start.",
+   "At least 2 completed projects in generative AI."
+  ],
+  "team": "1 Project Manager, 3 AI Engineers, 2 Data Engineers, 1 Software Engineer",
+  "other_costs": "SAR 250,000",
+  "logo": "rimal"
  },
  {
   "id": "T-102",
@@ -25,7 +98,81 @@
   "closing": "2027-02-21",
   "short": "Move an old property platform to the cloud, and run it safely.",
   "short_ar": "نقل منصة عقارية قديمة إلى السحابة وتشغيلها بأمان.",
-  "document": "MOCK TENDER DOCUMENT. Made for this demo.\n\nMove the property service to the cloud\nSahab Property Fund\n\n1. Introduction\nThe fund's property platform runs on old servers that stop about twice a month. The fund wants to move it to a cloud region inside the Kingdom, with no more than 4 hours of downtime.\n\n2. Scope of work\n- Review the current platform and write a moving plan\n- Prepare a secure cloud environment\n- Move 12 services and 6 TB of data\n- Test speed, security and recovery\n- Run the platform with the fund's team for 2 months\n\n3. Mandatory requirements\nM1. The bidder must hold a valid Commercial Registration and Nitaqat Certificate.\nM2. The bidder must hold a valid ISO 27001 certificate.\nM3. At least 1 Project Manager, 2 Cloud Engineers and 2 Software Engineers must be available at the start.\nM4. The team must hold a CCSP Cloud Security certificate. The bidder or an approved partner may hold it.\nM5. At least 1 completed project in cloud migration.\n\n4. Contract\nContract value: SAR 4,000,000\nDuration: 9 months\nTeam: 1 Project Manager, 1 Cloud Engineer, 2 Software Engineers, 1 Data Engineer\nOther costs: SAR 600,000\n\n5. How offers are scored\n- Technical offer: 60 points\n- Price: 40 points\n- An offer needs at least 42 technical points to continue\n\n6. Dates\n- Questions close: 10 days before the closing date\n- Closing date: 2027-02-21"
+  "reference": "SPF-2026-0092",
+  "issued": "2026-12-22",
+  "color": "#1f3f77",
+  "background": [
+   "The fund's property platform helps 85,000 families with contracts, payments and maintenance. It runs on old servers that stop about twice a month, and parts for them are no longer made.",
+   "The fund wants to move the platform to a cloud region inside the Kingdom, with no more than 4 hours of downtime in total."
+  ],
+  "scope": [
+   [
+    "Review and plan",
+    "Review the current platform and write a moving plan with risks and a way back."
+   ],
+   [
+    "Secure cloud environment",
+    "Prepare separate areas for tests and for real work, with access control and monitoring."
+   ],
+   [
+    "Move services and data",
+    "Move 12 services and 6 TB of data in four groups."
+   ],
+   [
+    "Tests",
+    "Test speed, security and recovery before each group goes live."
+   ],
+   [
+    "Shared operation",
+    "Run the platform together with the fund's team for 2 months, then hand it over."
+   ]
+  ],
+  "deliverables": [
+   [
+    "Review and moving plan",
+    "Month 1"
+   ],
+   [
+    "Secure cloud environment",
+    "Month 3"
+   ],
+   [
+    "First two groups of services moved",
+    "Month 5"
+   ],
+   [
+    "All services and data moved",
+    "Month 7"
+   ],
+   [
+    "Shared operation and hand over",
+    "Month 9"
+   ]
+  ],
+  "levels": [
+   [
+    "Total downtime during the move",
+    "Up to 4 hours"
+   ],
+   [
+    "Availability after the move",
+    "99.9% each month"
+   ],
+   [
+    "Recovery after a failure",
+    "Within 1 hour"
+   ]
+  ],
+  "requirements": [
+   "The bidder must hold a valid Commercial Registration and Nitaqat Certificate.",
+   "The bidder must hold a valid ISO 27001 certificate.",
+   "At least 1 Project Manager, 2 Cloud Engineers and 2 Software Engineers must be available at the start.",
+   "The team must hold a CCSP Cloud Security certificate. The bidder or an approved partner may hold it.",
+   "At least 1 completed project in cloud migration."
+  ],
+  "team": "1 Project Manager, 2 Cloud Engineers, 2 Software Engineers, 1 Data Engineer",
+  "other_costs": "SAR 600,000",
+  "logo": "sahab"
  },
  {
   "id": "T-103",
@@ -39,7 +186,80 @@
   "closing": "2027-01-31",
   "short": "Watch the agency's systems 24 hours a day and respond to attacks.",
   "short_ar": "مراقبة أنظمة الوكالة على مدار الساعة والاستجابة للهجمات.",
-  "document": "MOCK TENDER DOCUMENT. Made for this demo.\n\nSecurity operations centre\nAfaq Education Agency\n\n1. Introduction\nThe agency runs exams for 900,000 students. It wants a team that watches its systems day and night and stops attacks quickly.\n\n2. Scope of work\n- Collect security logs from 60 systems\n- Watch alerts 24 hours a day, 7 days a week\n- Respond to a serious attack within 30 minutes\n- Write a monthly report for the agency\n- Run 2 attack exercises a year\n\n3. Mandatory requirements\nM1. The bidder must hold a valid Commercial Registration and Nitaqat Certificate.\nM2. The bidder itself must hold a Managed SOC Licence. A licence held by a partner is not accepted.\nM3. At least 1 Project Manager and 2 Cybersecurity Analysts must be available at the start.\nM4. At least 1 completed project in cybersecurity.\n\n4. Contract\nContract value: SAR 5,200,000\nDuration: 12 months\nTeam: 1 Project Manager, 2 Cybersecurity Analysts, 1 Cloud Engineer\nOther costs: SAR 700,000\n\n5. How offers are scored\n- Technical offer: 60 points\n- Price: 40 points\n- An offer needs at least 42 technical points to continue\n\n6. Dates\n- Questions close: 10 days before the closing date\n- Closing date: 2027-01-31"
+  "reference": "AEA-2026-1107",
+  "issued": "2026-12-15",
+  "color": "#5a2a5e",
+  "background": [
+   "The agency runs national exams for 900,000 students a year. During exam weeks its systems receive many attacks, and a short stop can delay results for every school.",
+   "The agency wants a security operations centre that watches its systems day and night and stops attacks quickly."
+  ],
+  "scope": [
+   [
+    "Collect security logs",
+    "Collect logs from 60 systems in one place and keep them for 12 months."
+   ],
+   [
+    "Watch day and night",
+    "Watch alerts 24 hours a day, 7 days a week."
+   ],
+   [
+    "Respond to attacks",
+    "Respond to a serious attack within 30 minutes, and tell the agency at once."
+   ],
+   [
+    "Monthly report",
+    "Write a clear report every month with events, actions and advice."
+   ],
+   [
+    "Attack exercises",
+    "Run 2 attack exercises a year with the agency's team."
+   ]
+  ],
+  "deliverables": [
+   [
+    "Start plan and access",
+    "Month 1"
+   ],
+   [
+    "Logs from the first 30 systems",
+    "Month 2"
+   ],
+   [
+    "Full service for 60 systems",
+    "Month 3"
+   ],
+   [
+    "First attack exercise",
+    "Month 6"
+   ],
+   [
+    "Second attack exercise and yearly report",
+    "Month 12"
+   ]
+  ],
+  "levels": [
+   [
+    "Response to a serious attack",
+    "Within 30 minutes"
+   ],
+   [
+    "Response to other alerts",
+    "Within 4 hours"
+   ],
+   [
+    "Availability of the service",
+    "99.9% each month"
+   ]
+  ],
+  "requirements": [
+   "The bidder must hold a valid Commercial Registration and Nitaqat Certificate.",
+   "The bidder itself must hold a Managed SOC Licence. A licence held by a partner is not accepted.",
+   "At least 1 Project Manager and 2 Cybersecurity Analysts must be available at the start.",
+   "At least 1 completed project in cybersecurity."
+  ],
+  "team": "1 Project Manager, 2 Cybersecurity Analysts, 1 Cloud Engineer",
+  "other_costs": "SAR 700,000",
+  "logo": "afaq"
  },
  {
   "id": "T-104",
@@ -53,7 +273,80 @@
   "closing": "2027-02-07",
   "short": "Run the data platform and build dashboards for managers.",
   "short_ar": "تشغيل منصة البيانات وبناء لوحات للمديرين.",
-  "document": "MOCK TENDER DOCUMENT. Made for this demo.\n\nData and dashboards for trade reports\nMada Trade Office\n\n1. Introduction\nThe office publishes 45 trade reports a month. Each one takes 3 days to prepare by hand. It wants clean data and dashboards that are ready every morning.\n\n2. Scope of work\n- Connect 9 data sources\n- Clean and check the data every night\n- Build 20 dashboards\n- Answer support requests within one working day\n- Train 15 employees\n\n3. Mandatory requirements\nM1. The bidder must hold a valid Commercial Registration and Nitaqat Certificate.\nM2. The bidder must hold a valid ISO 9001 certificate.\nM3. At least 1 Project Manager, 2 Data Engineers and 2 BI Analysts must be available at the start.\nM4. At least 2 completed projects in data analytics.\n\n4. Contract\nContract value: SAR 2,400,000\nDuration: 12 months\nTeam: 1 Project Manager, 2 Data Engineers, 2 BI Analysts, 1 Data Scientist\nOther costs: SAR 180,000\n\n5. How offers are scored\n- Technical offer: 60 points\n- Price: 40 points\n- An offer needs at least 42 technical points to continue\n\n6. Dates\n- Questions close: 10 days before the closing date\n- Closing date: 2027-02-07"
+  "reference": "MTO-2026-0256",
+  "issued": "2026-12-21",
+  "color": "#7a4a12",
+  "background": [
+   "The office publishes 45 trade reports a month for ministries, banks and companies. Each report takes 3 days to prepare by hand, and numbers from different sources often do not agree.",
+   "The office wants clean data, and dashboards that are ready every morning at 7:00."
+  ],
+  "scope": [
+   [
+    "Connect the data sources",
+    "Connect 9 sources: customs files, ports, and yearly surveys."
+   ],
+   [
+    "Clean data every night",
+    "Clean and check the data every night, and report every problem."
+   ],
+   [
+    "Dashboards",
+    "Build 20 dashboards for managers and report writers."
+   ],
+   [
+    "Daily support",
+    "Answer support requests within one working day."
+   ],
+   [
+    "Training",
+    "Train 15 employees to use and change the dashboards."
+   ]
+  ],
+  "deliverables": [
+   [
+    "Data review and plan",
+    "Month 1"
+   ],
+   [
+    "First 4 sources and 6 dashboards",
+    "Month 4"
+   ],
+   [
+    "All 9 sources and 20 dashboards",
+    "Month 8"
+   ],
+   [
+    "Training",
+    "Month 9"
+   ],
+   [
+    "Support period and final report",
+    "Month 12"
+   ]
+  ],
+  "levels": [
+   [
+    "Dashboards ready in the morning",
+    "By 7:00, 98% of days"
+   ],
+   [
+    "Answer to a support request",
+    "Within 1 working day"
+   ],
+   [
+    "Data that passes the checks",
+    "At least 99%"
+   ]
+  ],
+  "requirements": [
+   "The bidder must hold a valid Commercial Registration and Nitaqat Certificate.",
+   "The bidder must hold a valid ISO 9001 certificate.",
+   "At least 1 Project Manager, 2 Data Engineers and 2 BI Analysts must be available at the start.",
+   "At least 2 completed projects in data analytics."
+  ],
+  "team": "1 Project Manager, 2 Data Engineers, 2 BI Analysts, 1 Data Scientist",
+  "other_costs": "SAR 180,000",
+  "logo": "mada"
  },
  {
   "id": "T-105",
@@ -67,7 +360,31 @@
   "closing": "2027-02-28",
   "short": "A short request for “smart solutions”. Many details are missing.",
   "short_ar": "طلب قصير عن «حلول ذكية» تنقصه تفاصيل كثيرة.",
-  "document": "MOCK TENDER DOCUMENT. Made for this demo.\n\nSmart water solutions\nWaha Water Company\n\n1. Introduction\nWaha Water Company wants to use artificial intelligence to improve its work and find water leaks earlier.\n\n2. Scope of work\n- Provide smart solutions for the water network\n- Provide any other services the company needs\n\n3. Mandatory requirements\nM1. The bidder must hold a valid Commercial Registration and Nitaqat Certificate.\nM2. The solution must be modern and of high quality.\n\n4. Contract\nThe contract value and the duration will be agreed later.\n\n5. How offers are scored\n- Technical offer: 60 points\n- Price: 40 points\n- An offer needs at least 42 technical points to continue\n\n6. Dates\n- Questions close: 10 days before the closing date\n- Closing date: 2027-02-28"
+  "reference": "WWC-2026-31",
+  "issued": "2026-12-28",
+  "color": "#12657f",
+  "background": [
+   "Waha Water Company wants to use artificial intelligence to improve its work and find water leaks earlier."
+  ],
+  "scope": [
+   [
+    "Smart solutions",
+    "Provide smart solutions for the water network."
+   ],
+   [
+    "Other services",
+    "Provide any other services the company needs."
+   ]
+  ],
+  "deliverables": [],
+  "levels": [],
+  "requirements": [
+   "The bidder must hold a valid Commercial Registration and Nitaqat Certificate.",
+   "The solution must be modern and of high quality."
+  ],
+  "team": null,
+  "other_costs": null,
+  "logo": "waha"
  },
  {
   "id": "T-106",
@@ -81,6 +398,154 @@
   "closing": "2027-03-07",
   "short": "One app to book, change and cancel visits in 80 clinics.",
   "short_ar": "تطبيق واحد لحجز المواعيد وتعديلها وإلغائها في 80 عيادة.",
-  "document": "MOCK TENDER DOCUMENT. Made for this demo.\n\nBooking app for clinics\nNoor Health Authority\n\n1. Introduction\nPatients book visits by phone, and 1 in 5 visits is missed. The authority wants one simple app for 80 clinics, with reminders.\n\n2. Scope of work\n- Design the app with patients and clinic staff\n- Build the app for phones and the web, in Arabic and English\n- Send reminders by message\n- Connect to the clinics' calendar system\n- Support the app for 3 months\n\n3. Mandatory requirements\nM1. The bidder must hold a valid Commercial Registration and Nitaqat Certificate.\nM2. At least 1 Project Manager and 2 Software Engineers must be available at the start.\nM3. At least 1 completed project in software development.\n\n4. Contract\nContract value: SAR 2,800,000\nDuration: 10 months\nTeam: 1 Project Manager, 2 Software Engineers, 1 UX Designer, 1 Business Analyst\nOther costs: SAR 300,000\n\n5. How offers are scored\n- Technical offer: 60 points\n- Price: 40 points\n- An offer needs at least 42 technical points to continue\n\n6. Dates\n- Questions close: 10 days before the closing date\n- Closing date: 2027-03-07"
+  "reference": "NHA-2026-0734",
+  "issued": "2026-12-27",
+  "color": "#17654a",
+  "background": [
+   "The authority runs 80 clinics that receive 1.2 million visits a year. Patients book by phone, and 1 in 5 visits is missed because people forget or can't change the time.",
+   "The authority wants one simple app to book, change and cancel visits, with reminders."
+  ],
+  "scope": [
+   [
+    "Design with users",
+    "Design the app together with patients and clinic staff, and test it with 40 people."
+   ],
+   [
+    "One app, two languages",
+    "Build the app for phones and the web, in Arabic and English."
+   ],
+   [
+    "Reminders",
+    "Send a reminder 3 days before and 3 hours before each visit."
+   ],
+   [
+    "Connection to the calendar",
+    "Connect the app to the calendar system that the clinics use today."
+   ],
+   [
+    "Support",
+    "Support the app for 3 months after launch."
+   ]
+  ],
+  "deliverables": [
+   [
+    "Design and user tests",
+    "Month 2"
+   ],
+   [
+    "First version in 5 clinics",
+    "Month 4"
+   ],
+   [
+    "Version for all 80 clinics",
+    "Month 6"
+   ],
+   [
+    "Public launch",
+    "Month 7"
+   ],
+   [
+    "Support period and final report",
+    "Month 10"
+   ]
+  ],
+  "levels": [
+   [
+    "Availability of the app",
+    "99.5% each month"
+   ],
+   [
+    "Time to open a screen",
+    "Under 2 seconds"
+   ],
+   [
+    "Answer to a serious problem",
+    "Within 1 hour"
+   ]
+  ],
+  "requirements": [
+   "The bidder must hold a valid Commercial Registration and Nitaqat Certificate.",
+   "At least 1 Project Manager and 2 Software Engineers must be available at the start.",
+   "At least 1 completed project in software development."
+  ],
+  "team": "1 Project Manager, 2 Software Engineers, 1 UX Designer, 1 Business Analyst",
+  "other_costs": "SAR 300,000",
+  "logo": "noor"
+ },
+ {
+  "id": "example-tender",
+  "example": true,
+  "title": "Question assistant for hospital staff",
+  "title_ar": "مساعد أسئلة لموظفي المستشفيات",
+  "agency": "Nakheel Health Group",
+  "agency_ar": "مجموعة نخيل الصحية",
+  "field": "AI",
+  "value": 2200000,
+  "months": 8,
+  "closing": "2027-03-14",
+  "short": "",
+  "short_ar": "",
+  "reference": "NHG-2026-0067",
+  "issued": "2026-12-28",
+  "color": "#7a2f3d",
+  "background": [
+   "Nakheel Health Group runs 6 hospitals. Nurses and doctors lose time when they look for internal rules, and call each other for simple questions.",
+   "The group wants an AI assistant that answers from its own documents, in Arabic and English."
+  ],
+  "scope": [
+   [
+    "Assistant for staff",
+    "Build an assistant for hospital staff, on phones and computers."
+   ],
+   [
+    "Answers with a source",
+    "Show the source of every answer."
+   ],
+   [
+    "Connection to the document system",
+    "New and changed documents must appear within one day."
+   ],
+   [
+    "Training and support",
+    "Train 20 employees, and support the service for 2 months."
+   ]
+  ],
+  "deliverables": [
+   [
+    "Plan and document review",
+    "Month 1"
+   ],
+   [
+    "First version in one hospital",
+    "Month 3"
+   ],
+   [
+    "Assistant for all 6 hospitals",
+    "Month 6"
+   ],
+   [
+    "Support period and final report",
+    "Month 8"
+   ]
+  ],
+  "levels": [
+   [
+    "Availability of the assistant",
+    "99.5% each month"
+   ],
+   [
+    "Time to answer",
+    "Under 5 seconds"
+   ]
+  ],
+  "requirements": [
+   "The bidder must hold a valid Commercial Registration and Nitaqat Certificate.",
+   "The bidder must hold a valid ISO 27001 certificate.",
+   "At least 1 Project Manager, 2 AI Engineers and 1 Data Engineer must be available at the start.",
+   "At least 1 completed project in generative AI."
+  ],
+  "team": "1 Project Manager, 2 AI Engineers, 1 Data Engineer, 1 Software Engineer",
+  "other_costs": "SAR 150,000",
+  "logo": "nakheel"
  }
 ]

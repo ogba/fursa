@@ -131,10 +131,11 @@ def check(state: State) -> Command[Literal["think", "you_decide"]]:
     call, book = _open_calls(state)[0], state["book"]
     given = json.loads(call["arguments"])
     given.pop("why", None)
+    needs = book.get("requirements") or state["case"]["requirements"]
     with tracing.step("check", "guardrail", given) as seen:
         try:
             answer = Answer.model_validate(given)
-            wrong = problems(state["case"]["requirements"], book, answer)
+            wrong = problems(needs, book, answer)
         except ValidationError as error:
             wrong = [f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in error.errors()[:5]]
         seen.update(output={"passed": not wrong, "problems": wrong})
@@ -145,6 +146,7 @@ def check(state: State) -> Command[Literal["think", "you_decide"]]:
         reply = _reply(call, {"accepted": False, "problems": wrong})
         return Command(update={"items": state["items"] + [reply], "returns": state["returns"] + 1}, goto="think")
     result = answer.model_dump() | {
+        "needs": needs,
         "cost": book["costs"].get(answer.cost_id), "ways": list(book["costs"].values()) if book["compared"] else [], "win_chance": book["win_chance"],
         "partner": next((p for p in store.company()["partners"] if p["id"] == answer.partner_id), None),
         "quotes": [q.model_dump() | {k: rag.rules()[q.rule_id][k] for k in ("title", "title_ar", "text", "text_ar")} for q in answer.quotes],

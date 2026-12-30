@@ -1,28 +1,34 @@
-/** One tender: read the full document, start the agent, or open an earlier analysis. */
+/** One tender: read the real document, start the agent, or open an earlier analysis. */
 import { useData, type Settings, type Tender } from "./api";
-import { both, day, list, sar, t } from "./i18n";
+import { both, day, sar, t } from "./i18n";
 import { RunLine } from "./History";
-import { Analyse, Loading, Note, Problem, Steps, Title } from "./ui";
+import { Paper } from "./Paper";
+import { Analyse, Left, Loading, Problem, Steps, Title } from "./ui";
 
 export default function TenderPage({ id, settings }: { id: string; settings: Settings | null }) {
   const { data: x, error } = useData<Tender>(`/tenders/${id}`);
   if (!x) return error ? <Problem text={error} /> : <Loading />;
-  const facts = [both(x, "agency"), x.value && sar(x.value), x.closing && t("closes {date}", { date: day(x.closing) })].filter(Boolean) as string[];
   return <>
     <Steps now={1} />
-    <Title note={list(facts)}>{both(x, "title")}</Title>
-    <div className="two">
-      <section className="card"><h2>{t("The full document")}</h2><pre className="paper" dir="ltr" lang="en">{x.document}</pre></section>
+    <Title logo={x} note={<>{both(x, "agency")} · {x.reference ? <bdi>{t("Reference {n}", { n: x.reference })}</bdi> : x.source ? t("Public document") : t("Your file")}{x.source && <> · <a href={x.source} target="_blank" rel="noreferrer">{t("See it on their website")}</a></>}</>}>{both(x, "title")}</Title>
+    <dl className="strip">
+      <div><dt>{t("Value")}</dt><dd>{x.value ? sar(x.value) : t("We name the price")}</dd></div>
+      {x.months && <div><dt>{t("Contract length")}</dt><dd>{t("{n} months", { n: x.months })}</dd></div>}
+      <div><dt>{t("Requirements")}</dt><dd>{x.requirements.length || t("The agent finds them")}</dd></div>
+      {x.issued && <div><dt>{t("Published")}</dt><dd>{day(x.issued)}</dd></div>}
+      <div><dt>{t("Closes")}</dt><dd>{x.closing ? <>{day(x.closing)} <Left until={x.closing} /></> : t("Not written")}</dd></div>
+    </dl>
+    <div className="reading">
       <aside>
-        <section className="card">
+        <section className="call">
           <h2>{x.runs.length ? t("Check it again") : t("Let the agent check it")}</h2>
-          <p>{t("The agent reads this document, checks our people, papers and costs, and gives advice. It takes about a minute.")}</p>
-          <div className="wide"><Analyse tender={x.id} settings={settings} /></div>
-          {settings && !settings.live_ready && <Note>{t("There is no OpenAI key, so simple built-in rules do the thinking. The tools, the checks and the record are real.")}</Note>}
-          {settings?.live_ready && <p className="quiet">{t("The AI model {model} does the thinking.", { model: settings.model })}</p>}
+          <p>{t("The agent reads this document, then checks our people, certificates and costs.")} {t("It takes under a minute, and you see every step.")}</p>
+          <Analyse tender={x.id} settings={settings} />
+          {settings && <small>{settings.live_ready ? t("The AI model {model} does the thinking.", { model: settings.model }) : t("There is no OpenAI key, so simple built-in rules do the thinking. The tools, the checks and the record are real.")}</small>}
         </section>
         {x.runs.length > 0 && <section className="card"><h2>{t("Earlier analyses")}</h2><ul className="lines">{x.runs.map((r) => <RunLine key={r.id} run={r} />)}</ul></section>}
       </aside>
+      <Paper tender={x} />
     </div>
   </>;
 }

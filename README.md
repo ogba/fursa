@@ -4,7 +4,7 @@ Fursa helps a company answer one question: **should we bid for this tender?**
 
 An AI agent reads the tender, checks our people, papers and costs, and gives advice. You watch every step, and you decide.
 
-All data is mock data: the tenders, the rules, the company and the past bids.
+The first tenders in the list are real public documents, with the logo from the file. Our company, the rules, the partners and the past bids are invented. So are the six practice tenders.
 
 ## Start
 
@@ -30,7 +30,7 @@ It works without an OpenAI key: simple built-in rules pick the next step, and ev
 
 ## Use it
 
-1. **Choose** a tender from the list, or use your own text or PDF file.
+1. **Choose** a tender from the list, or use your own PDF or text file. Three real ones are ready in `tenders-to-upload`.
 2. **Watch the agent.** You see where it is, which tool it calls, why, and what it found.
 3. **Decide.** Agree, disagree, or ask it to look again.
 
@@ -58,9 +58,10 @@ think → use tools → think → ... → check the answer → you decide
 - **Langfuse** records each step, how long it took, the model's cost, and your decision.
 - **Search** in the rules uses meaning and exact words together.
 - **The prediction model** (scikit-learn) learned the chance to win from 600 mock past bids.
+- **Real tenders** often have no numbered requirements and no budget. The agent copies the requirements out of the document, and code checks that the words are really there. Then it plans a team, and a tool works out our price (`TARGET_MARGIN_PCT`).
 - **The checks** are plain code. They compare the answer with what the tools found. A wrong answer goes back to the agent.
 
-The tools only read and calculate. They can't send a bid or write to anyone.
+The tools only read, calculate and list requirements. They can't send a bid or write to anyone.
 
 ## Where is what
 
@@ -68,17 +69,20 @@ The tools only read and calculate. They can't send a bid or write to anyone.
 |---|---|
 | `agent.py` | the graph |
 | `brains.py`, `offline.py` | who thinks: the AI model, or the built-in rules |
-| `tools.py` | the nine tools |
+| `tools.py` | the ten tools |
+| `store.py` | the files: text, pages, logo, requirements |
 | `mcp_server.py`, `mcp_client.py` | both sides of MCP |
 | `answer.py` | the answer and its checks |
 | `tracing.py` | Langfuse |
 | `rag.py`, `predict.py` | search, and the prediction model |
 | `runs.py`, `main.py` | runs, and the API |
 
-The screens are in `frontend/src`. The mock data and the agent's instructions are in `data`. Settings are in `.env`; see `.env.example`.
+The screens are in `frontend/src`. The company, the tenders and the agent's instructions are in `data`. The links to the original documents are in `data/real_tenders.json`. `data/make_documents.py` makes the PDF files of the practice tenders. Settings are in `.env`; see `.env.example`.
 
 ## Limits
 
-- The built-in rules only understand simple sentences, like the ones in the mock documents. What they can't read becomes "not clear".
+- The built-in rules only understand simple sentences, like the ones in the practice tenders. For a real tender, use an OpenAI key. What they can't read becomes "not clear".
 - The passwords in `compose.yaml` and `.env.example` are for your own computer. Change them before you put this on a server.
+- With a key, the text of a tender goes to OpenAI: the first pages when you upload it, and all of it when you start the agent.
+- A scanned document without text does not work.
 - There is no login.

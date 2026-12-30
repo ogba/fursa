@@ -5,14 +5,15 @@ import json
 import logging
 from contextlib import asynccontextmanager
 from typing import Annotated, Literal
+from urllib.parse import quote
 
 from fastapi import FastAPI, Header, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 from sqlalchemy import select, text
 
-from . import events, mcp_client, predict, rag, runs, setup, store, tracing
+from . import brains, events, mcp_client, predict, rag, runs, setup, store, tracing
 from .config import settings
 from .db import Run, session
 
@@ -67,14 +68,43 @@ def add_tender(file: UploadFile) -> dict:
     if (file.size or 0) > settings().max_file_mb * 1_000_000:
         raise HTTPException(413, "This file is too big.")
     try:
-        return {"id": store.add_tender(store.read_file(file.filename or "", file.file.read()))}
+        reader = {"read_card": brains.read_card} if settings().live_ready else {}
+        return {"id": store.add_tender((file.filename or "")[-120:], file.file.read(), **reader)}
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 
 
-@app.get("/api/example-file")
-def example_file() -> FileResponse:
-    return FileResponse(settings().data_dir / "example-tender.txt", filename="example-tender.txt")
+@app.get("/api/example-files")
+def example_files() -> list[str]:
+    """Real tenders that people can download and then upload."""
+    return sorted(p.name for p in settings().try_dir.glob("*.pdf"))
+
+
+@app.get("/api/example-files/{name}")
+def example_file(name: str) -> FileResponse:
+    if name not in example_files():
+        raise HTTPException(404, "I can't find that file.")
+    return FileResponse(settings().try_dir / name, filename=name)
+
+
+@app.get("/api/tenders/{tender_id}/logo")
+def get_logo(tender_id: str) -> Response:
+    picture = store.logo(tender_id)
+    if not picture:
+        raise HTTPException(404, "This tender has no logo.")
+    return Response(picture, media_type="image/png")
+
+
+@app.get("/api/tenders/{tender_id}/file")
+def get_file(tender_id: str, download: bool = False) -> Response:
+    """The original file, to show it in the page or to download it."""
+    try:
+        file = store.file(tender_id)
+    except ValueError as error:
+        raise HTTPException(404, "I can't find that tender.") from error
+    kind = "application/pdf" if file.name.lower().endswith(".pdf") else "text/plain; charset=utf-8"
+    how = "attachment" if download else "inline"
+    return Response(file.content, media_type=kind, headers={"X-Content-Type-Options": "nosniff", "Content-Disposition": f"{how}; filename*=UTF-8''{quote(file.name)}"})
 
 
 # ---- Runs ---------------------------------------------------------------------
@@ -99,7 +129,7 @@ def find(run_id: str) -> Run:
 
 @app.get("/api/runs")
 def list_runs() -> list[dict]:
-    titles = {t["id"]: {k: t[k] for k in ("title", "title_ar", "agency", "agency_ar")} for t in store.tenders()}
+    titles = {t["id"]: {k: t.get(k) for k in ("title", "title_ar", "agency", "agency_ar", "logo")} for t in store.tenders()}
     return [r | titles[r["tender_id"]] for r in all_runs()]
 
 
@@ -155,7 +185,7 @@ def decide(run_id: str, body: Decision) -> dict:
 def download(run_id: str) -> JSONResponse:
     """Everything about one run in one file: the tender, the answer, the decisions and every step."""
     run = get_run(run_id)
-    everything = {"note": "All data in this file is mock data.", "tender": store.tender(run["tender_id"]), "run": run, "steps": events.after(run_id)}
+    everything = {"note": "Our company, the rules and the past bids are mock data.", "tender": store.tender(run["tender_id"]), "run": run, "steps": events.after(run_id)}
     return JSONResponse(everything, headers={"Content-Disposition": f'attachment; filename="fursa-{run["tender_id"]}-run-{run["number"]}.json"'})
 
 

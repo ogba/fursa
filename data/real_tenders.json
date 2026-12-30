@@ -1,0 +1,38 @@
+[
+ {
+  "id": "T-201",
+  "title": "Google Cloud Platform",
+  "title_ar": "منصة قوقل السحابية",
+  "agency": "Saudi Water Partnership Company",
+  "agency_ar": "الشركة السعودية لشراكات المياه",
+  "field": "Cloud",
+  "issued": "2026-02-04",
+  "closing": "2026-02-22",
+  "reference": "002861",
+  "source": "https://www.sharakat.com.sa/wp-content/uploads/2026/02/RFP-Google-Cloud-Platform.pdf"
+ },
+ {
+  "id": "T-202",
+  "title": "ERP – Finance & Operations",
+  "title_ar": "نظام تخطيط الموارد: المالية والعمليات",
+  "agency": "Saudi Water Partnership Company",
+  "agency_ar": "الشركة السعودية لشراكات المياه",
+  "field": "Software",
+  "issued": "2026-02-19",
+  "closing": "2026-03-09",
+  "reference": "PUR-002965",
+  "source": "https://www.sharakat.com.sa/wp-content/uploads/2026/02/ERP-Finance-Operation-RFP-PUR-PUR-002965.pdf"
+ },
+ {
+  "id": "T-203",
+  "title": "Website Chatbot Services",
+  "title_ar": "خدمات مساعد المحادثة للموقع",
+  "agency": "First Judicial District of Pennsylvania",
+  "agency_ar": "الدائرة القضائية الأولى في بنسلفانيا",
+  "field": "AI",
+  "issued": "2026-03-26",
+  "closing": "2026-05-08",
+  "reference": null,
+  "source": "https://www.courts.phila.gov/pdf/rfp/RFP-Website-Chatbot-Services.pdf"
+ }
+]

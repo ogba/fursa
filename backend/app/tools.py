@@ -1,7 +1,7 @@
 """What the agent can do. Each tool is a small Python function.
 
-The MCP server (mcp_server.py) offers these functions to the agent. A tool only reads
-and calculates. No tool can send a bid, write to anyone or change company data.
+The MCP server (mcp_server.py) offers these functions to the agent. A tool only reads,
+calculates, or notes a requirement. No tool can send a bid, write to anyone or change company data.
 """
 
 from datetime import date
@@ -15,6 +15,9 @@ from .config import settings
 TenderId = Annotated[str, Field(description="The tender, such as T-101")]
 RequirementId = Annotated[str, Field(description="The requirement, such as M2")]
 PartnerId = Annotated[str, Field(description='The partner, such as R1, or "" for no partner')]
+
+
+ContractValue = Annotated[float, Field(description="In SAR, as the document gives it. 0 if the document gives none: then we work out our own price")]
 
 
 class RoleCount(BaseModel):
@@ -43,10 +46,23 @@ def _requirement(tender_id: str, requirement_id: str) -> str:
 
 
 def read_tender(tender_id: TenderId) -> dict:
-    """Read the full tender document and list its mandatory requirements. Start here."""
-    tender = store.tender(tender_id)
-    return {"title": tender["title"], "agency": tender["agency"], "closing": tender["closing"], "document": tender["document"],
-            "requirement_ids": [r["id"] for r in store.requirements(tender)]}
+    """Read the full tender document, its mandatory requirements, and the words our company records use. Start here."""
+    tender, company = store.tender(tender_id), store.company()
+    skills: dict[str, set] = {}
+    for person in company["employees"]:
+        skills.setdefault(person["role"], set()).update(person["skills"])
+    return {"title": tender["title"], "agency": tender["agency"], "closing": tender["closing"], "document": tender["document"].replace("\f", "\n"),
+            "requirement_ids": [r["id"] for r in store.requirements(tender)],
+            "our_records": {"jobs_and_skills": {role: sorted(known) for role, known in skills.items()},
+                            "project_fields": sorted({f for p in company["projects"] for f in p["fields"]}),
+                            "certificates_we_or_partners_have": sorted({c["name"] for c in company["certifications"]} | {c for p in company["partners"] for c in p["certifications"]})}}
+
+
+def note_requirements(tender_id: TenderId, quotes: Annotated[list[str], Field(description="3 to 8 passages, each copied word for word from one place in the document, at most 50 words")]) -> dict:
+    """List what the bidder must have, when the document does not number its requirements (requirement_ids is empty). Each passage gets a number: M1, M2..."""
+    if not 1 <= len(quotes) <= 8:
+        raise ValueError("Choose between 1 and 8 requirements, the most important ones.")
+    return {"requirements": store.note_requirements(tender_id, quotes)}
 
 
 def search_rules(query: Annotated[str, Field(description="A short question, in English or Arabic")]) -> dict:
@@ -99,6 +115,16 @@ def find_partner(tender_id: TenderId, requirement_id: RequirementId, certificate
     return {"partners": rows, "share_limit_pct": limit, "rule_id": settings().partner_rule, "bidder_must_hold_it": bidder_only}
 
 
+def _price_known(tender_id: str, value: float) -> None:
+    """A model must not invent a budget. A price comes from the document, or we work out our own."""
+    text = store.tender(tender_id)["document"]
+    given = store.contract(text)["value"]
+    if value == 0 and given:
+        raise ValueError(f"The document gives a contract value: SAR {given:,}. Use it.")
+    if value > 0 and not given and not any(form in text for form in (f"{value:,.0f}", f"{value:.0f}", f"{value / 1e6:g} million")):
+        raise ValueError("This contract value is not in the document. Use 0, and I work out our price.")
+
+
 def _cost(tender_id: str, team: list[RoleMonths], contract_value: float, other_costs: float, partner_id: str, option_id: str) -> dict:
     store.tender(tender_id)
     company = store.company()
@@ -106,8 +132,11 @@ def _cost(tender_id: str, team: list[RoleMonths], contract_value: float, other_c
     option = next((o for o in policy["delivery_options"] if o["id"] == option_id), None)
     if not option:
         raise ValueError(f"The ways to deliver are: {', '.join(o['id'] for o in policy['delivery_options'])}.")
-    if contract_value <= 0 or other_costs < 0:
-        raise ValueError("The contract value must be above zero, and other costs can't be negative.")
+    if contract_value < 0 or other_costs < 0:
+        raise ValueError("The contract value and other costs can't be negative.")
+    _price_known(tender_id, contract_value)
+    if not team:
+        raise ValueError("Name the people who do the work.")
     partner = next((p for p in company["partners"] if p["id"] == partner_id), None)
     if partner_id and not partner:
         raise ValueError(f"There is no partner {partner_id}.")
@@ -121,11 +150,14 @@ def _cost(tender_id: str, team: list[RoleMonths], contract_value: float, other_c
     overhead, reserve = labour * policy["overhead_pct"] / 100, (labour + other_costs) * policy["contingency_pct"] / 100
     fixed = labour + other_costs + overhead + reserve
     share, guarantee = (partner["share_pct"] if partner else 0) / 100, policy["guarantee_pct"] / 100
+    our_price = contract_value == 0
+    if our_price:
+        contract_value = fixed / (1 - share - guarantee - settings().target_margin_pct / 100)
     total = fixed + contract_value * (share + guarantee)
     margin, minimum = (contract_value - total) / contract_value * 100, policy["min_margin_pct"]
     room = 1 - share - guarantee - minimum / 100
     return {
-        "delivery_option": option["id"], "delivery_name": option["name"], "partner_id": partner_id,
+        "our_price": our_price, "team": [need.model_dump() for need in team], "delivery_option": option["id"], "delivery_name": option["name"], "partner_id": partner_id,
         "contract_value": round(contract_value), "team_cost": round(labour), "other_costs": round(other_costs), "overhead": round(overhead),
         "reserve": round(reserve), "partner_cost": round(contract_value * share), "guarantee": round(contract_value * guarantee),
         "total_cost": round(total), "profit": round(contract_value - total), "margin_pct": round(margin, 1), "minimum_margin_pct": minimum,
@@ -133,12 +165,12 @@ def _cost(tender_id: str, team: list[RoleMonths], contract_value: float, other_c
     }
 
 
-def calculate_profit(tender_id: TenderId, team: list[RoleMonths], contract_value: float, other_costs: float, partner_id: PartnerId) -> dict:
+def calculate_profit(tender_id: TenderId, team: list[RoleMonths], contract_value: ContractValue, other_costs: float, partner_id: PartnerId) -> dict:
     """Work out cost, profit and margin with our standard team. Leave out people that a partner supplies."""
     return _cost(tender_id, team, contract_value, other_costs, partner_id, "standard")
 
 
-def compare_ways_to_deliver(tender_id: TenderId, team: list[RoleMonths], contract_value: float, other_costs: float, partner_id: PartnerId) -> dict:
+def compare_ways_to_deliver(tender_id: TenderId, team: list[RoleMonths], contract_value: ContractValue, other_costs: float, partner_id: PartnerId) -> dict:
     """Try every way to deliver the work, to see which one gives the best profit. Use it when the margin is too low."""
     ways = store.company()["finance"]["delivery_options"]
     return {"ways": [_cost(tender_id, team, contract_value, other_costs, partner_id, way["id"]) for way in ways]}
@@ -151,4 +183,4 @@ def predict_win_chance(tender_id: TenderId, contract_value: float, margin_pct: f
     return predict.win_chance(tender["field"], contract_value, similar, margin_pct, with_partner)
 
 
-ALL = [read_tender, search_rules, check_certificates, check_team, check_projects, find_partner, calculate_profit, compare_ways_to_deliver, predict_win_chance]
+ALL = [read_tender, note_requirements, search_rules, check_certificates, check_team, check_projects, find_partner, calculate_profit, compare_ways_to_deliver, predict_win_chance]

@@ -2,7 +2,7 @@
 
 
 def new() -> dict:
-    return {"log": [], "checks": {}, "partners": {}, "costs": {}, "rules": [], "compared": False, "win_chance": None}
+    return {"log": [], "checks": {}, "partners": {}, "costs": {}, "rules": [], "compared": False, "win_chance": None, "requirements": []}
 
 
 def _detail(tool: str, found: dict) -> str:
@@ -18,6 +18,8 @@ def write(book: dict, tool: str, args: dict, found: dict) -> dict:
     number = args.get("requirement_id")
     if tool in ("check_certificates", "check_team", "check_projects"):
         book["checks"].setdefault(number, []).append({"ok": found["met"], "detail": "" if found["met"] else _detail(tool, found)})
+    elif tool == "note_requirements":
+        book["requirements"] = found["requirements"]
     elif tool == "find_partner":
         book["rules"].append(found["rule_id"])
         for partner in found["partners"]:

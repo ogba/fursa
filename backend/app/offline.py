@@ -14,6 +14,7 @@ import json
 import re
 import secrets
 
+from . import store
 from .config import settings
 
 
@@ -78,22 +79,18 @@ def check_for(case: dict, need: dict) -> tuple[str, str, dict] | None:
 
 
 def read_budget(case: dict, partner: str) -> dict | None:
-    lines = dict(re.findall(r"^(Contract value|Duration|Team|Other costs): (.+)$", case["document"], re.MULTILINE))
-
-    def number(name: str) -> int:
-        return int(re.sub(r"\D", "", lines.get(name, "")) or 0)
-
-    if not (number("Contract value") and number("Duration") and read_people(lines.get("Team", ""))):
+    terms = store.contract(case["document"])
+    if not (terms["value"] and terms["months"] and terms["team"]):
         return None
 
     team = []
-    for need in read_people(lines["Team"]):  # a partner supplies the people we don't have
+    for need in read_people(terms["team"]):  # a partner supplies the people we don't have
         people = min(need["people"], case["free_people"].get(need["role"], 0)) if partner else need["people"]
         if people and need["role"] not in case["free_people"]:
             return None  # we have no such job, so we can't know its cost
         if people:
-            team.append({"role": need["role"], "people": people, "months": number("Duration")})
-    return {"contract_value": number("Contract value"), "team": team, "other_costs": number("Other costs"), "partner_id": partner}
+            team.append({"role": need["role"], "people": people, "months": terms["months"]})
+    return {"contract_value": terms["value"], "team": team, "other_costs": terms["other_costs"], "partner_id": partner}
 
 
 # ---- Choosing the next step ------------------------------------------------

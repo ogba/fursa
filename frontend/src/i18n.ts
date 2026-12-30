@@ -46,5 +46,7 @@ export const pct = (n: number) => figure(`${n}%`);
 /** Text that keeps its own direction inside a sentence, such as a name or "M3". */
 export const own = (text: string) => `\u2068${text}\u2069`;
 export const day = (iso: string) => new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" });
+/** Whole days from today until a date. */
+export const daysUntil = (iso: string) => { const now = new Date(); return Math.round((Date.parse(iso) - Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())) / 86_400_000); };
 export const time = (iso: string) => new Date(iso).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 export const list = (items: string[]) => items.join(lang === "ar" ? "، " : ", ");

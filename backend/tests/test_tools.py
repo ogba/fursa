@@ -2,7 +2,7 @@
 
 import pytest
 
-from app import brains, mcp_client, predict, rag, tools
+from app import brains, mcp_client, predict, rag, store, tools
 
 
 def test_the_server_offers_every_tool():
@@ -48,3 +48,29 @@ def test_the_prediction_makes_sense():
     assert bids == 600 and score > 0.7
     few, many = (predict.win_chance("AI", 3e6, n, 20, False)["win_chance_pct"] for n in (0, 4))
     assert few < many
+
+
+def test_the_agent_can_only_note_words_that_are_in_the_document():
+    with pytest.raises(ValueError, match="not in the document"):
+        tools.note_requirements("T-201", ["The bidder must have won ten prizes for cloud work."])
+    real = "act as the billing and commercial intermediary between SWPC and the cloud service providers"
+    assert tools.note_requirements("T-201", [real])["requirements"] == [{"id": "M1", "text": real, "page": 3}]
+    assert tools.read_tender("T-201")["requirement_ids"] == ["M1"]
+    with pytest.raises(ValueError, match="already listed"):
+        tools.note_requirements("T-201", [real])
+
+
+def test_our_own_price_when_the_tender_gives_none():
+    team = [tools.RoleMonths(role="Cloud Engineer", people=1, months=3)]
+    cost = tools.calculate_profit("T-201", team, 0, 0, "")
+    assert cost["our_price"] and cost["margin_pct"] == 20
+    with pytest.raises(ValueError, match="not in the document"):
+        tools.calculate_profit("T-201", team, 987_654, 0, "")
+    with pytest.raises(ValueError, match="gives a contract value"):
+        tools.calculate_profit("T-101", team, 0, 0, "")
+
+
+def test_a_card_keeps_only_what_the_document_says():
+    text = "Tender for a Data Platform by the Harbour Office. Closing 5 March 2026."
+    card = {"title": "Data Platform", "agency": "Another Office", "closing": "2026-03-05", "issued": "2025-01-09", "field": "Data"}
+    assert store._confirmed(card, text) == {"title": "Data Platform", "closing": "2026-03-05", "field": "Data"}

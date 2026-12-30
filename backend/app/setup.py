@@ -11,9 +11,9 @@ import psycopg
 from psycopg import sql
 from sqlalchemy import delete, select
 
-from . import agent, predict, rag, runs
+from . import agent, predict, rag, runs, store
 from .config import settings
-from .db import Base, Event, Record, Run, engine, session
+from .db import Base, Event, File, Record, Run, engine, session
 
 
 def create_database() -> None:
@@ -27,14 +27,12 @@ def create_database() -> None:
 def reset() -> None:
     if runs.busy():
         raise RuntimeError("The agent is still working. Wait for it to finish.")
-    folder = settings().data_dir
     with session() as s:
         old = list(s.scalars(select(Run.id)))
-        for table in (Event, Run, Record):
+        for table in (Event, Run, File, Record):
             s.execute(delete(table))
-        s.add(Record(id="company", data=json.loads((folder / "company.json").read_text())))
-        for tender in json.loads((folder / "tenders.json").read_text()):
-            s.add(Record(id=tender["id"], data=tender))
+        s.add(Record(id="company", data=json.loads((settings().data_dir / "company.json").read_text())))
+        store.load_tenders(s)
     for run_id in old:
         agent.graph().checkpointer.delete_thread(run_id)
 
@@ -45,7 +43,10 @@ def main() -> None:
         empty = not s.get(Record, "company")
     if empty or "--reset" in sys.argv:
         reset()
-        print("  The mock tenders and the mock company are ready", flush=True)
+    else:
+        with session() as s:
+            store.load_tenders(s)  # new versions of the files replace the old ones
+    print("  The tenders and the mock company are ready", flush=True)
     if not rag.ready():
         print(f"  Indexed {rag.build_index()} rules for search", flush=True)
     _, score, bids = predict.model()

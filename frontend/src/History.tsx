@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { api, useAction, useData, type Settings, type ShortRun } from "./api";
 import { both, t, time } from "./i18n";
-import { Analyse, Dialog, Loading, Problem, Status, Title, Verdict } from "./ui";
+import { Analyse, Dialog, Loading, Logo, Problem, Status, Title, Verdict } from "./ui";
 
 export const RunLine = ({ run: r, name }: { run: ShortRun; name?: string }) => <li>
   <div className="what">{name && <b>{name}</b>}<span>{r.decision ? <Verdict is={r.decision} /> : <span className="quiet">{t("No result")}</span>}</span>
@@ -12,7 +12,7 @@ export const RunLine = ({ run: r, name }: { run: ShortRun; name?: string }) => <
 </li>;
 
 export default function History({ settings }: { settings: Settings | null }) {
-  const { data, error, reload } = useData<(ShortRun & { title: string; title_ar: string })[]>("/runs");
+  const { data, error, reload } = useData<(ShortRun & { title: string; agency: string; logo?: string })[]>("/runs");
   const [asking, setAsking] = useState(false);
   const clear = useAction();
   const tenders = [...new Set(data?.map((r) => r.tender_id))];
@@ -22,7 +22,7 @@ export default function History({ settings }: { settings: Settings | null }) {
     {!data && !error && <Loading />}
     {data?.length === 0 && <section className="card empty"><h2>{t("Nothing here yet")}</h2><p>{t("Choose a tender and start the agent. It will appear here.")}</p><a className="button main" href="#/">{t("Go to the tenders")}</a></section>}
     {tenders.map((id) => { const runs = data!.filter((r) => r.tender_id === id); return <section key={id} className="card">
-      <div className="between"><h2>{both(runs[0], "title")}</h2><Analyse tender={id} settings={settings} again /></div>
+      <div className="between"><Logo of={runs[0]} size={40} /><div className="what"><h2>{both(runs[0], "title")}</h2><small>{both(runs[0], "agency")}</small></div><Analyse tender={id} settings={settings} again /></div>
       <ul className="lines">{runs.map((r) => <RunLine key={r.id} run={r} />)}</ul>
     </section>; })}
     {tenders.length > 0 && <button className="link" onClick={() => setAsking(true)}>{t("Delete everything and start fresh")}</button>}

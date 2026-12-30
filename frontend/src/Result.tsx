@@ -1,12 +1,14 @@
 /** The full result, and your decision. */
 import { useState } from "react";
 import { api, useAction, type Run, type Step, type Tender } from "./api";
-import { both, getLang, own, pct, sar, t, time, tx } from "./i18n";
+import { both, getLang, num, own, pct, sar, t, time, tx } from "./i18n";
 import { Answer, Note, Problem, Verdict } from "./ui";
 import * as words from "./words";
 
-export default function Result({ run, tender, steps, setRun }: { run: Run; tender: Tender; steps: Step[]; setRun: (r: Run) => void }) {
+export default function Result({ run, tender, steps, setRun, openAt }: { openAt: (page: number, mark: string) => void; run: Run; tender: Tender; steps: Step[]; setRun: (r: Run) => void }) {
   const r = run.result, c = r.cost, win = r.win_chance;
+  const needs: Tender["requirements"] = r.needs ?? tender.requirements;
+  const at = (id: string) => needs.find((q) => q.id === id);
   const unmet = r.requirements.filter((x: any) => x.status === "not_met").map((x: any) => x.id);
   /** What the tools found about one requirement. Without a repeat, even after "look again". */
   const evidence = (id: string) => [...new Set(steps.filter((s) => s.kind === "tool_call" && s.args.requirement_id === id).map((s) => {
@@ -16,12 +18,12 @@ export default function Result({ run, tender, steps, setRun }: { run: Run; tende
 
   return <div className="two">
     <div>
-      <section className="card answer">
+      <section className={`card answer ${r.decision}`}>
         <small>{t("The agent's advice")}</small>
         <h2><Verdict is={r.decision} /></h2>
         <p className="lead"><bdi>{words.summary(run, unmet)}</bdi></p>
         {(c || win) && <dl className="numbers">
-          {c && <><div><dt>{t("Contract value")}</dt><dd>{sar(c.contract_value)}</dd></div><div><dt>{t("Our total cost")}</dt><dd>{sar(c.total_cost)}</dd></div>
+          {c && <><div><dt>{c.our_price ? t("Our price, estimated") : t("Contract value")}</dt><dd>{sar(c.contract_value)}</dd></div><div><dt>{t("Our total cost")}</dt><dd>{sar(c.total_cost)}</dd></div>
             <div><dt>{t("Margin")}</dt><dd>{pct(c.margin_pct)} <small>{t("minimum {n}", { n: pct(c.minimum_margin_pct) })}</small></dd></div></>}
           {win && <div><dt>{t("Chance to win")}</dt><dd>{pct(win.win_chance_pct)} <small>{t("from {n} mock bids", { n: parseInt(win.learned_from) })}</small></dd></div>}
         </dl>}
@@ -30,12 +32,14 @@ export default function Result({ run, tender, steps, setRun }: { run: Run; tende
 
       <section className="card"><h2>{t("What the tender asks for")}</h2>
         {r.requirements.length ? <ul className="needs">{r.requirements.map((x: any) => <li key={x.id}>
-          <div><b><bdi>{x.id}</bdi></b> <span dir="ltr" lang="en">{tender.requirements.find((q) => q.id === x.id)?.text}</span>
-            {(evidence(x.id).length ? evidence(x.id) : [t("The sentence is too open to check.")]).map((line) => <small key={line}>{line}</small>)}</div><Answer is={x.status} /></li>)}</ul>
-          : <p>{t("The document has no numbered requirements.")}</p>}
+          <div><b><bdi>{x.id}</bdi></b> <span dir="ltr" lang="en">{at(x.id)?.text}</span>
+            {(evidence(x.id).length ? evidence(x.id) : [t("The sentence is too open to check.")]).map((line) => <small key={line}>{line}</small>)}
+            {at(x.id) && <button className="link" onClick={() => openAt(at(x.id)!.page, at(x.id)!.text)}>{t("See it on page {n}", { n: at(x.id)!.page })}</button>}</div><Answer is={x.status} /></li>)}</ul>
+          : <p>{t("The agent found no clear requirements in the document.")}</p>}
       </section>
 
       {c && <section className="card"><h2>{t("The money")}</h2>
+        {c.our_price && <p className="quiet">{t("The tender gives no budget. The agent planned this team, and the price follows from it: {team}.", { team: c.team.map((m: any) => t("{people} × {role}, {months} months", { people: num(m.people), role: tx(m.role), months: num(m.months) })).join(" · ") })}</p>}
         <table className="money"><tbody>
           {costs.filter(([, n]) => n > 0).map(([name, n]) => <tr key={name}><th scope="row">{name}</th><td>{sar(n)}</td></tr>)}
           <tr className="sum"><th scope="row">{t("Total cost")}</th><td>{sar(c.total_cost)}</td></tr>
