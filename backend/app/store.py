@@ -51,6 +51,16 @@ def set_available(kind: str, record_id: str, available: bool) -> dict:
         return row.data
 
 
+def set_money_rules(rules: dict) -> dict:
+    """Change the percentages behind every price. The next analysis uses them."""
+    if rules["target_margin_pct"] < rules["min_margin_pct"]:
+        raise ValueError("The margin we aim for can't be below the lowest margin we accept.")
+    with session() as s:
+        row = s.get(Record, "company", with_for_update=True)
+        row.data = row.data | {"finance": row.data["finance"] | rules}
+        return row.data
+
+
 def requirements(tender_data: dict) -> list[dict]:
     """The requirements, and the page each one is on: the ones the document numbers itself, or the ones the agent noted."""
     text = tender_data["document"]

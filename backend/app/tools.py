@@ -152,7 +152,7 @@ def _cost(tender_id: str, team: list[RoleMonths], contract_value: float, other_c
     share, guarantee = (partner["share_pct"] if partner else 0) / 100, policy["guarantee_pct"] / 100
     our_price = contract_value == 0
     if our_price:
-        contract_value = fixed / (1 - share - guarantee - settings().target_margin_pct / 100)
+        contract_value = fixed / (1 - share - guarantee - policy["target_margin_pct"] / 100)
     total = fixed + contract_value * (share + guarantee)
     margin, minimum = (contract_value - total) / contract_value * 100, policy["min_margin_pct"]
     room = 1 - share - guarantee - minimum / 100

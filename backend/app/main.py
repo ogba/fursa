@@ -200,6 +200,23 @@ def get_company() -> dict:
     return store.company()
 
 
+class MoneyRules(BaseModel):
+    """All in percent. The limits keep partner + guarantee + margin below 100% of the price."""
+    overhead_pct: float = Field(ge=0, le=100)
+    contingency_pct: float = Field(ge=0, le=50)
+    guarantee_pct: float = Field(ge=0, le=10)
+    min_margin_pct: float = Field(ge=0, le=45)
+    target_margin_pct: float = Field(ge=0, le=45)
+
+
+@app.put("/api/company/finance")
+def set_money_rules(body: MoneyRules) -> dict:
+    try:
+        return store.set_money_rules(body.model_dump())
+    except ValueError as error:
+        raise HTTPException(422, str(error)) from error
+
+
 @app.put("/api/company/{kind}/{record_id}")
 def set_available(kind: Literal["employees", "partners"], record_id: str, body: Available) -> dict:
     try:

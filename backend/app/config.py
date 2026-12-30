@@ -46,9 +46,6 @@ class Settings(BaseSettings):
     embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     search_results: int = 3
 
-    # Our own price, when a tender gives no budget
-    target_margin_pct: float = 20
-
     # Your own files
     max_file_mb: float = 5
 

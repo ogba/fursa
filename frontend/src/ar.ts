@@ -36,7 +36,9 @@ export default {
   // Company
   "Free": "متاح", "Busy": "مشغول", "Overhead": "المصاريف العامة", "Money kept for surprises": "احتياطي للمفاجآت", "Bank guarantee": "الضمان البنكي", "Lowest margin we accept": "أقل هامش نقبله",
   "A made-up company. The agent compares each tender with this information.": "شركة خيالية. يقارن الوكيل كل منافسة بهذه المعلومات.", "Try it: make two AI Engineers busy, then analyse “AI assistant for city services” again. The advice changes.": "جرّب: اجعل مهندسَي ذكاء اصطناعي مشغولين، ثم حلّل «مساعد ذكي لخدمات المدينة» مرة أخرى. ستتغير النصيحة.",
-  "Our people": "موظفونا", "Partners": "الشركاء", "Wants {share} of the contract": "يطلب {share} من العقد", "Our certificates": "شهاداتنا", "until {date}": "حتى {date}", "Finished projects": "المشاريع المنجزة", "Money rules": "قواعد المال",
+  "Our people": "موظفونا", "Partners": "الشركاء", "Wants {share} of the contract": "يطلب {share} من العقد", "Our certificates": "شهاداتنا", "until {date}": "حتى {date}", "Finished projects": "المشاريع المنجزة", "Money rules": "قواعد المال", "Margin we aim for": "الهامش الذي نستهدفه", "Save": "حفظ", "Saved. The next analysis uses these numbers.": "تم الحفظ. سيستخدم التحليل القادم هذه الأرقام.",
+  "added to the cost of the team": "تضاف إلى تكلفة الفريق", "added to the team and other costs": "يضاف إلى الفريق والتكاليف الأخرى", "of the price": "من السعر", "below this, the agent can't say bid": "إذا قل عنه لا ينصح الوكيل بالدخول", "sets our price when a tender gives no budget": "يحدد سعرنا عندما لا تذكر المنافسة ميزانية",
+  "The margin we aim for can't be below the lowest margin we accept.": "لا يمكن أن يكون الهامش المستهدف أقل من أقل هامش نقبله.",
 
   // Live picture and steps
   "How the agent works": "كيف يعمل الوكيل", "The agent": "الوكيل", "Think": "التفكير", "Pick the next step": "يختار الخطوة التالية", "Check the answer": "فحص الإجابة", "Compare it with the facts": "يقارنها بالحقائق", "The agent waits for you": "الوكيل ينتظرك",
