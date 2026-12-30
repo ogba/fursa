@@ -12,6 +12,8 @@ from functools import cache
 from ..mcp import client as mcp_client
 from .answer import SUBMIT_ANSWER_TOOL, FinalAnswer
 
+TOOLS_NOT_IN_CHAT = ("note_requirements", SUBMIT_ANSWER_TOOL)
+
 REASON_INPUT = {
     "type": "string",
     "description": "One short, simple sentence for the person watching: why you do this.",
@@ -28,6 +30,11 @@ def get_tool_definitions() -> list[dict]:
     # submit_answer is not on the MCP server: it does no work. It gives the final answer a fixed shape
     definitions.append(_create_definition(SUBMIT_ANSWER_TOOL, FinalAnswer.__doc__, FinalAnswer.model_json_schema()))
     return definitions
+
+
+def get_chat_tool_definitions() -> list[dict]:
+    """The tools for the chat. Without the two that write: a question must not change the evaluation."""
+    return [tool for tool in get_tool_definitions() if tool["name"] not in TOOLS_NOT_IN_CHAT]
 
 
 def _create_definition(name: str, description: str, input_schema: dict) -> dict:

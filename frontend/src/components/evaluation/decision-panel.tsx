@@ -37,7 +37,7 @@ export function DecisionPanel({ run, setRun }: Props) {
 
   if (run.status !== "waiting") return <SavedDecision run={run} agreeText={agreeText} />;
   return (
-    <section data-testid="decision" className="no-print rounded-xl border p-5 lg:sticky lg:top-20">
+    <section data-testid="decision" className="no-print rounded-xl border p-5 @2xl:sticky @2xl:top-20">
       <h2 className="font-semibold tracking-[-0.01em]">{t("You decide")}</h2>
       <p className="mt-1 text-sm text-muted-foreground">{t("The agent only gives advice. It never sends anything.")}</p>
       <div className="mt-4 grid gap-2">
@@ -81,7 +81,7 @@ function SavedDecision({ run, agreeText }: { run: Run; agreeText: string }) {
   const lastDecision = run.decisions.at(-1);
   if (!lastDecision || lastDecision.action === "look_again") return null;
   return (
-    <section data-testid="decision" className="rounded-xl border p-5 lg:sticky lg:top-20" role="status">
+    <section data-testid="decision" className="rounded-xl border p-5 @2xl:sticky @2xl:top-20" role="status">
       <p className="text-sm text-muted-foreground">{t("Your decision")}</p>
       <h2 className="mt-1 font-semibold">{lastDecision.action === "approve" ? agreeText : t("You disagreed")}</h2>
       {lastDecision.note && (
@@ -121,7 +121,7 @@ function NoteDialog({ action, usesBuiltInRules, busy, error, close, send }: Note
             <DialogTitle>{isQuestion ? t("Ask the agent to look again") : t("Disagree")}</DialogTitle>
             <DialogDescription>
               {isQuestion
-                ? t("The agent continues from here and gives a new answer.")
+                ? t("The agent runs its analysis again and gives a new recommendation. For a question, use the chat.")
                 : t("Your reason is saved with this evaluation.")}
             </DialogDescription>
           </DialogHeader>

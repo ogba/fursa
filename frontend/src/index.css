@@ -160,6 +160,17 @@
   }
 }
 
+/* The chat panel beside the page. The page gives it the room (see chat.tsx) */
+:root {
+  --chat-width: clamp(24rem, 27vw, 30rem);
+}
+[data-slot="sidebar-inset"] {
+  transition: padding-inline-end 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+[data-chat="open"] [data-slot="sidebar-inset"] {
+  padding-inline-end: calc(var(--chat-width) + 1.5rem);
+}
+
 /* The PDF viewer: real text lies on top of the drawing, so people can select it */
 .pdf-page canvas {
   display: block;
@@ -236,5 +247,8 @@
   [data-slot="sidebar"],
   .no-print {
     display: none !important;
+  }
+  [data-chat="open"] [data-slot="sidebar-inset"] {
+    padding-inline-end: 0;
   }
 }

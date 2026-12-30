@@ -77,19 +77,47 @@ def record_evaluation(evaluation_id: str, tender: dict, analysis_number: int, ex
         yield
         return
 
-    # Step 1: Prepare the labels. The title of a private tender must not be in the name
-    is_private = privacy.tender_is_private(tender["id"])
-    trace_labels = context.get_current()
-    if is_private:
-        trace_labels = baggage.set_baggage(privacy.HIDE_LABEL, "yes")
-        trace_name = f"{tender['id']} · analysis {analysis_number}"
-    else:
-        trace_name = f"{tender['id']} · {tender['title'][:120]} · analysis {analysis_number}"
-
     if execution_mode == "live":
         mode_tag = "AI model"
     else:
         mode_tag = "built-in rules"
+    # The title of a private tender must not be in the name
+    trace_name = f"{tender['id']} · analysis {analysis_number}"
+    if not privacy.tender_is_private(tender["id"]):
+        trace_name = f"{tender['id']} · {tender['title'][:120]} · analysis {analysis_number}"
+    with _use_labels(tender, trace_name, [tender["id"], mode_tag], evaluation_id):
+        yield
+
+
+def chat_trace_key(evaluation_id: str, question_id: int) -> str:
+    """Each question in the chat has its own trace. Use this key where an evaluation uses its id."""
+    return f"{evaluation_id}-chat-{question_id}"
+
+
+@contextmanager
+def record_chat_question(evaluation_id: str, tender: dict, question: str):
+    """The labels for a question in the chat. It is not a part of the evaluation, so it gets its own trace.
+
+    Both are in the same session (the tender), and the tag "chat" tells them apart.
+    """
+    if not langfuse_client():
+        yield
+        return
+    # The question is in the name of the trace, so you can find it in the list. Not for a private tender
+    trace_name = f"{tender['id']} · chat"
+    if not privacy.tender_is_private(tender["id"]):
+        trace_name = f"{trace_name} · {privacy.remove_secrets(question)[:100]}"
+    with _use_labels(tender, trace_name, [tender["id"], "chat"], evaluation_id):
+        yield
+
+
+@contextmanager
+def _use_labels(tender: dict, trace_name: str, tags: list[str], evaluation_id: str):
+    """Put the name, the tags and the session on everything inside."""
+    # Step 1: Prepare the labels
+    trace_labels = context.get_current()
+    if privacy.tender_is_private(tender["id"]):
+        trace_labels = baggage.set_baggage(privacy.HIDE_LABEL, "yes")
 
     # Step 2: Work with the labels on. At the end, take them off again
     context_token = context.attach(trace_labels)
@@ -97,7 +125,7 @@ def record_evaluation(evaluation_id: str, tender: dict, analysis_number: int, ex
         with propagate_attributes(
             trace_name=trace_name,
             session_id=tender["id"],  # a session shows every analysis of one tender
-            tags=[tender["id"], mode_tag],
+            tags=tags,
             metadata={"run_id": evaluation_id},
             as_baggage=True,
         ):

@@ -37,7 +37,7 @@ export function Walkthrough({ run, tender, events }: { run: Run; tender: Tender;
   return (
     <section
       data-testid="walkthrough"
-      className="flex min-h-[28rem] flex-1 flex-col overflow-hidden rounded-2xl border lg:max-h-[46rem]"
+      className="@container flex min-h-[28rem] flex-1 flex-col overflow-hidden rounded-2xl border lg:max-h-[46rem]"
       aria-label={t("Walkthrough")}
     >
       <AnimatePresence mode="wait" initial={false}>
@@ -47,7 +47,7 @@ export function Walkthrough({ run, tender, events }: { run: Run; tender: Tender;
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: -slideDistance / 2 }}
           transition={{ duration: 0.2, ease: "easeOut" }}
-          className="grid min-h-0 flex-1 content-center gap-8 px-6 py-8 sm:px-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:content-stretch lg:gap-14 lg:px-14 lg:py-2.5"
+          className="grid min-h-0 flex-1 content-center gap-8 px-6 py-8 sm:px-10 @2xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] @2xl:content-stretch @2xl:gap-8 @2xl:px-8 @5xl:gap-14 @5xl:px-14 @2xl:py-2.5"
           aria-live="polite"
         >
           <div className="self-center">
@@ -75,7 +75,7 @@ export function Walkthrough({ run, tender, events }: { run: Run; tender: Tender;
               </Button>
             )}
           </div>
-          <div className="flex min-h-0 lg:overflow-y-auto lg:border-s lg:ps-14">
+          <div className="flex min-h-0 @2xl:overflow-y-auto @2xl:border-s @2xl:ps-8 @5xl:ps-14">
             <div className="my-auto w-full py-1">
               {slide.topic === "advice" ? (
                 <Recap
@@ -101,20 +101,22 @@ export function Walkthrough({ run, tender, events }: { run: Run; tender: Tender;
         </Button>
         <ol className="flex min-w-0 flex-1 justify-center gap-1">
           {slides.map((s, i) => (
-            <li key={s.topic} className="min-w-0 max-lg:flex-1">
+            <li key={s.topic} className="min-w-0 @max-2xl:flex-1">
               <button
                 onClick={() => goTo(i)}
                 aria-current={i === index ? "step" : undefined}
                 aria-label={s.name}
                 className={cn(
-                  "w-full truncate rounded-md px-2.5 py-1.5 text-[0.8125rem] outline-none focus-visible:ring-2 focus-visible:ring-ring max-lg:px-0",
+                  "w-full truncate rounded-md px-2.5 py-1.5 text-[0.8125rem] outline-none focus-visible:ring-2 focus-visible:ring-ring @max-2xl:px-0",
                   i === index
-                    ? "font-medium text-foreground lg:bg-accent"
+                    ? "font-medium text-foreground @2xl:bg-accent"
                     : "text-muted-foreground hover:text-foreground",
                 )}
               >
-                <span className="max-lg:hidden">{s.name}</span>
-                <span className={cn("block h-1 rounded-full lg:hidden", i <= index ? "bg-foreground" : "bg-border")} />
+                <span className="@max-2xl:hidden">{s.name}</span>
+                <span
+                  className={cn("block h-1 rounded-full @2xl:hidden", i <= index ? "bg-foreground" : "bg-border")}
+                />
               </button>
             </li>
           ))}

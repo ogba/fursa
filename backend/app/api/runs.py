@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from ..agent import evaluation_manager
-from ..database import evaluation_store, event_store, tender_store
+from ..database import chat_store, evaluation_store, event_store, tender_store
 from ..database.tables import Evaluation
 from ..tracing import recorder
 
@@ -54,7 +54,7 @@ def list_evaluations() -> list[dict]:
 @router.get("/runs/{evaluation_id}")
 def get_evaluation(evaluation_id: str) -> dict:
     # The short version, and then everything else that the result page shows
-    evaluation = _find_evaluation(evaluation_id)
+    evaluation = find_evaluation(evaluation_id)
     details = _summarize_evaluation(evaluation)
     details["previous"] = _find_previous_evaluation(evaluation)
     details["result"] = evaluation.final_recommendation
@@ -67,13 +67,17 @@ def get_evaluation(evaluation_id: str) -> dict:
 
 @router.get("/runs/{evaluation_id}/download")
 def download_evaluation(evaluation_id: str) -> JSONResponse:
-    """Everything about one evaluation in one file: the tender, the answer, the decisions and every step."""
+    """Everything about one evaluation in one file: the tender, the answer, the decisions, every step and the chat."""
     evaluation = get_evaluation(evaluation_id)
+    chat = []
+    for question in chat_store.list_questions(evaluation_id):
+        chat.append({"question": question.question, "answer": question.answer, "steps": question.steps})
     download_content = {
         "note": "Our company, the rules and the past bids are mock data.",
         "tender": tender_store.get_tender(evaluation["tender_id"]),
         "run": evaluation,
         "steps": event_store.list_events(evaluation_id),
+        "chat": chat,
     }
     file_name = f"fursa-{evaluation['tender_id']}-run-{evaluation['number']}.json"
     return JSONResponse(download_content, headers={"Content-Disposition": f'attachment; filename="{file_name}"'})
@@ -118,7 +122,7 @@ async def stream_events(
 
     This is SSE (server-sent events): one long answer, and we add a line for every new event.
     """
-    await asyncio.to_thread(_find_evaluation, evaluation_id)  # gives a 404 before the stream starts
+    await asyncio.to_thread(find_evaluation, evaluation_id)  # gives a 404 before the stream starts
     return StreamingResponse(
         _send_events(evaluation_id, request, last_event_id),
         media_type="text/event-stream",
@@ -131,7 +135,7 @@ async def _send_events(evaluation_id: str, request: Request, last_sent_event_id:
     while not await request.is_disconnected():
         # Read the status before the events. The other way round, we could miss the last ones.
         # to_thread: the database call waits in another thread, so the server can help other people
-        evaluation = await asyncio.to_thread(_find_evaluation, evaluation_id)
+        evaluation = await asyncio.to_thread(find_evaluation, evaluation_id)
         new_events = await asyncio.to_thread(event_store.list_events, evaluation_id, last_sent_event_id)
         for event in new_events:
             last_sent_event_id = event["id"]
@@ -153,7 +157,7 @@ def list_evaluation_summaries() -> list[dict]:
     return summaries
 
 
-def _find_evaluation(evaluation_id: str) -> Evaluation:
+def find_evaluation(evaluation_id: str) -> Evaluation:
     """The row from the database, or the answer 404 if there is none."""
     evaluation = evaluation_store.get_evaluation(evaluation_id)
     if not evaluation:

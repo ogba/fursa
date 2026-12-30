@@ -1,4 +1,5 @@
-/** The recommendation, from the most important fact to the details. Your decision stays beside it. */
+/** The recommendation, from the most important fact to the details. Your decision stays beside it.
+ *  The columns follow the room on the page, because the chat can take some of it. */
 import { ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
 import { MarginChart, PriceToProfitChart, uniqueWays } from "@/components/charts/money-charts";
@@ -24,16 +25,18 @@ type Props = {
 export function Recommendation({ run, tender, steps, setRun, openDocument }: Props) {
   const { result } = run;
   return (
-    <div className="grid grid-cols-1 gap-8 lg:grid-cols-[minmax(0,1fr)_20rem] lg:gap-10">
-      <div className="grid min-w-0 content-start gap-10">
-        <Advice run={run} />
-        <Requirements run={run} tender={tender} steps={steps} openDocument={openDocument} />
-        {result.cost && <Money result={result} />}
-        <MoreDetails result={result} />
+    <div className="@container">
+      <div className="grid grid-cols-1 gap-8 @2xl:grid-cols-[minmax(0,1fr)_16rem] @5xl:grid-cols-[minmax(0,1fr)_20rem] @5xl:gap-10">
+        <div className="@container grid min-w-0 content-start gap-10">
+          <Advice run={run} />
+          <Requirements run={run} tender={tender} steps={steps} openDocument={openDocument} />
+          {result.cost && <Money result={result} />}
+          <MoreDetails result={result} />
+        </div>
+        <aside>
+          <DecisionPanel run={run} setRun={setRun} />
+        </aside>
       </div>
-      <aside>
-        <DecisionPanel run={run} setRun={setRun} />
-      </aside>
     </div>
   );
 }
@@ -98,7 +101,7 @@ function KeyNumbers({ result }: { result: any }) {
   }
 
   return (
-    <dl className="mt-7 grid grid-cols-2 gap-x-8 gap-y-6 border-y py-5 xl:auto-cols-fr xl:grid-flow-col xl:grid-cols-none">
+    <dl className="mt-7 grid grid-cols-2 gap-x-8 gap-y-6 border-y py-5 @2xl:auto-cols-fr @2xl:grid-flow-col @2xl:grid-cols-none">
       <KeyNumber
         name={t("Requirements")}
         value={requirements.length ? t("{n} of {all}", { n: metCount, all: requirements.length }) : "0"}

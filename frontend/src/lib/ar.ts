@@ -446,7 +446,6 @@ export default {
   "Step forward": "خطوة إلى الأمام",
   Team: "الفريق",
   "The advice": "النصيحة",
-  "The agent continues from here and gives a new answer.": "يكمل الوكيل من هنا ويعطي إجابة جديدة.",
   "The agent is starting…": "الوكيل يبدأ العمل…",
   "The margin is above our minimum of {n}.": "الهامش أعلى من الحد الأدنى لدينا، وهو {n}.",
   "The margin is below our minimum of {n}.": "الهامش أقل من الحد الأدنى لدينا، وهو {n}.",
@@ -490,4 +489,33 @@ export default {
   "{n} missing": "ينقص {n}",
   "{n} of the price": "{n} من السعر",
   "{n} s": "{n} ث",
+
+  // Chat
+  "Ask the agent": "اسأل الوكيل",
+  "Ask about this tender…": "اسأل عن هذه المنافسة…",
+  "Close the chat": "أغلق المحادثة",
+  "Working on your question…": "يعمل على سؤالك…",
+  "Reading your question…": "يقرأ سؤالك…",
+  "What do you want to know?": "ماذا تريد أن تعرف؟",
+  "The agent knows this tender and its analysis. It uses only the tools that your question needs.":
+    "يعرف الوكيل هذه المنافسة وتحليلها. ويستخدم الأدوات التي يحتاجها سؤالك فقط.",
+  "The recommendation stays the same. Check important answers.": "تبقى التوصية كما هي. تحقق من الإجابات المهمة.",
+  "How the agent found this": "كيف وصل الوكيل إلى هذا",
+  "Tools: {n}": "الأدوات: {n}",
+  "No tool needed": "دون أداة",
+  Trace: "السجل",
+  "Chat with the agent": "تحدث مع الوكيل",
+  "The agent runs its analysis again and gives a new recommendation. For a question, use the chat.":
+    "يعيد الوكيل تحليله ويعطي توصية جديدة. إذا كان لديك سؤال فاستخدم المحادثة.",
+  "Explain the advice in simple words": "اشرح التوصية بكلمات بسيطة",
+  "What if the price is 10% higher?": "ماذا لو كان السعر أعلى بنسبة 10%؟",
+  "What is the biggest risk?": "ما أكبر خطر؟",
+  "Write an email with our questions to the agency": "اكتب رسالة بأسئلتنا إلى الجهة",
+  "Your question": "سؤالك",
+  "The chat needs an AI model. Add OPENAI_API_KEY to the .env file.":
+    "تحتاج المحادثة إلى نموذج ذكاء اصطناعي. أضف OPENAI_API_KEY إلى ملف ‎.env.",
+  "You can chat when the agent has finished its analysis.": "يمكنك التحدث عندما ينهي الوكيل تحليله.",
+  "The agent is still answering your last question.": "ما زال الوكيل يجيب عن سؤالك السابق.",
+  "The agent did not find an answer. Try to ask in another way.": "لم يجد الوكيل إجابة. حاول أن تسأل بطريقة أخرى.",
+  "The server restarted before the agent could answer.": "أُعيد تشغيل الخادم قبل أن يجيب الوكيل.",
 };

@@ -122,7 +122,7 @@ def run_requested_tools(state: AgentState) -> Command[Literal["think"]]:
     tool_result_messages = []
     for tool_call in _find_unanswered_tool_calls(state["conversation_history"]):
         tool_result = _run_tool_call(state, tool_call, updated_evidence)
-        tool_result_messages.append(_create_tool_result_message(tool_call, tool_result))
+        tool_result_messages.append(create_tool_result_message(tool_call, tool_result))
     return Command(
         update={
             "conversation_history": state["conversation_history"] + tool_result_messages,
@@ -143,7 +143,7 @@ def _run_tool_call(state: AgentState, tool_call: dict, updated_evidence: dict) -
     started_at = time.monotonic()
 
     # Step 1: Read the input that the model chose
-    arguments = _read_tool_arguments(tool_call)
+    arguments = read_tool_arguments(tool_call)
     reason = arguments.pop("why", "")
 
     # Step 2: Show the call on the screen
@@ -180,7 +180,7 @@ def _run_tool_call(state: AgentState, tool_call: dict, updated_evidence: dict) -
     return tool_result
 
 
-def _read_tool_arguments(tool_call: dict) -> dict:
+def read_tool_arguments(tool_call: dict) -> dict:
     """The input of a tool. The model sends it as JSON text, and we need a dictionary."""
     try:
         return json.loads(tool_call["arguments"])
@@ -230,7 +230,7 @@ def _reject_answer(state: AgentState, submit_tool_call: dict, problems: list[str
         )
 
     # Step 2: The problems are the "result" of submit_answer, so the model reads them in its next turn
-    rejection_message = _create_tool_result_message(submit_tool_call, {"accepted": False, "problems": problems})
+    rejection_message = create_tool_result_message(submit_tool_call, {"accepted": False, "problems": problems})
     return Command(
         update={
             "conversation_history": state["conversation_history"] + [rejection_message],
@@ -246,7 +246,7 @@ def _accept_answer(state: AgentState, submit_tool_call: dict, requirements: list
     event_store.save_event(state["evaluation_id"], "accepted", decision=answer.decision)
     trace_steps.record_recommendation(state["evaluation_id"], final_recommendation, state["tool_evidence"])
 
-    acceptance_message = _create_tool_result_message(submit_tool_call, {"accepted": True})
+    acceptance_message = create_tool_result_message(submit_tool_call, {"accepted": True})
     return Command(
         update={
             "conversation_history": state["conversation_history"] + [acceptance_message],
@@ -352,7 +352,7 @@ def _find_unanswered_tool_calls(conversation_history: list[dict]) -> list[dict]:
     return unanswered_tool_calls
 
 
-def _create_tool_result_message(tool_call: dict, tool_result: dict) -> dict:
+def create_tool_result_message(tool_call: dict, tool_result: dict) -> dict:
     """The result of a tool, in OpenAI's format. The call_id tells the model which call it belongs to."""
     return {
         "type": "function_call_output",

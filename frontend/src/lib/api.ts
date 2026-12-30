@@ -39,7 +39,7 @@ export type Tender = {
 export type Step = {
   id: number;
   at: string;
-  kind: "node" | "tool_call" | "tool_result" | "returned" | "accepted" | "decision" | "stopped";
+  kind: "node" | "tool_call" | "tool_result" | "returned" | "accepted" | "decision" | "stopped" | "answered";
   [key: string]: any;
 };
 export type Run = ShortRun & {
@@ -49,6 +49,19 @@ export type Run = ShortRun & {
   error: string;
   decisions: { action: string; note: string; at: string }[];
   trace: string | null;
+};
+/** One question in the chat, with the steps and the answer of the agent. */
+export type ChatQuestion = {
+  id: number;
+  question: string;
+  status: "working" | "answered" | "failed";
+  answer: string;
+  error: string;
+  steps: Step[];
+  usage: Record<string, number>;
+  seconds: number;
+  trace: string | null;
+  created_at: string;
 };
 export type Settings = { live_ready: boolean; model: string; langfuse: string | null };
 
@@ -135,4 +148,30 @@ export function useRun(id: string) {
     return () => source.close();
   }, [id, status, reload]);
   return { run, steps, loaded, error, setRun: setData };
+}
+
+const MILLISECONDS_BETWEEN_UPDATES = 600;
+
+/** The chat about one evaluation. While the agent answers, we ask for the new steps again and again. */
+export function useChat(runId: string) {
+  const path = `/runs/${runId}/chat`;
+  const { data, error: loadError, reload, setData } = useData<ChatQuestion[]>(path);
+  const { busy, error: askError, run: act } = useAction();
+  const isWorking = data?.at(-1)?.status === "working";
+  useEffect(() => {
+    if (!isWorking) return;
+    const timer = setInterval(reload, MILLISECONDS_BETWEEN_UPDATES);
+    return () => clearInterval(timer);
+  }, [isWorking, reload]);
+
+  /** Returns false if the server refused the question, so the text stays in the box. */
+  async function ask(question: string): Promise<boolean> {
+    let wasAccepted = false;
+    await act(async () => {
+      setData(await api<ChatQuestion[]>(path, "POST", { question }));
+      wasAccepted = true;
+    });
+    return wasAccepted;
+  }
+  return { questions: data ?? [], isLoaded: data !== null, isWorking, error: askError || loadError, busy, ask };
 }

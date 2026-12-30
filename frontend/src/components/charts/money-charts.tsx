@@ -24,9 +24,17 @@ type Size = "normal" | "compact";
 const getNameWidth = (isMobile: boolean) => (isMobile ? 104 : 152);
 
 /** From the price at the top, each cost takes a piece away. What is left at the bottom is the profit. */
-export function PriceToProfitChart({ cost, size = "normal" }: { cost: any; size?: Size }) {
+export function PriceToProfitChart({
+  cost,
+  size = "normal",
+  isNarrow = false,
+}: {
+  cost: any;
+  size?: Size;
+  isNarrow?: boolean;
+}) {
   const isArabic = getLang() === "ar";
-  const isMobile = useIsMobile();
+  const isMobile = useIsMobile() || isNarrow;
   const nameWidth = getNameWidth(isMobile);
   let left = cost.contract_value;
   const costRows = listCosts(cost).map(({ name, amount }) => {
@@ -124,10 +132,12 @@ export const uniqueWays = (ways: any[]): Way[] => [
   ...new Map<string, Way>(ways.map((way) => [way.delivery_option, way])).values(),
 ];
 
+type MarginChartProps = { ways: Way[]; minimum: number; size?: Size; isNarrow?: boolean };
+
 /** The margin of each way to work. The dashed line is the lowest margin we accept. */
-export function MarginChart({ ways, minimum, size = "normal" }: { ways: Way[]; minimum: number; size?: Size }) {
+export function MarginChart({ ways, minimum, size = "normal", isNarrow = false }: MarginChartProps) {
   const isArabic = getLang() === "ar";
-  const isMobile = useIsMobile();
+  const isMobile = useIsMobile() || isNarrow;
   const nameWidth = getNameWidth(isMobile);
   const margins = ways.map((way) => way.margin_pct);
   const rows = ways.map((way) => ({

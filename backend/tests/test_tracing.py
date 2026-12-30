@@ -11,9 +11,9 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from test_live import openai  # noqa: F401 - a fixture
 
-from app.agent import evaluation_manager
+from app.agent import chat, evaluation_manager
 from app.config import settings
-from app.database import tender_store
+from app.database import chat_store, evaluation_store, tender_store
 from app.mcp import client as mcp_client
 from app.mcp import server as mcp_server
 from app.tracing import privacy, recorder
@@ -84,6 +84,29 @@ def test_an_evaluation_reads_from_the_input_to_the_decision(record, analyse):
     ]
     assert names[-2].endswith("Final recommendation · BID WITH PARTNER")
     assert names[-1].endswith("Human decision · approved")
+
+
+def test_a_chat_question_has_its_own_trace(record, openai, analyse):  # noqa: F811
+    """The chat is not a part of the evaluation. So the evaluation trace stays as it was."""
+    evaluation_id = analyse("T-101", "live")
+    evaluation_steps = record.steps()
+    evaluation = evaluation_store.get_evaluation(evaluation_id)
+    chat.ask_question(evaluation, "How much may a partner do?", wait_until_finished=True)
+
+    question = chat_store.list_questions(evaluation_id)[0]
+    assert question.answer == "A partner may do 30%."
+    chat_steps = record.steps()[len(evaluation_steps) :]
+    chat_trace_id = recorder.trace_id_for(recorder.chat_trace_key(evaluation_id, question.id))
+    assert {step["trace"] for step in chat_steps} == {chat_trace_id}
+    assert chat_trace_id != recorder.trace_id_for(evaluation_id)
+    assert [step["name"] for step in chat_steps][:3] == [
+        "Chat · How much may a partner do?",
+        "AI generation → search_rules",
+        "Tool · search_rules",
+    ]
+    assert json.loads(chat_steps[0]["input"]) == {"question": "How much may a partner do?"}
+    assert json.loads(chat_steps[0]["output"]) == {"answer": question.answer, "tools_used": ["search_rules"]}
+    assert "submit_answer" not in [tool["name"] for tool in openai.received_requests[-1]["tools"]]
 
 
 def test_the_mcp_server_adds_its_steps_below_the_call(record, analyse):

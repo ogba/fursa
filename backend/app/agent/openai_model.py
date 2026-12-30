@@ -13,7 +13,7 @@ import openai
 from ..config import settings
 from ..tracing import trace_steps
 from .errors import AgentStopped
-from .tool_definitions import get_tool_definitions
+from .tool_definitions import get_chat_tool_definitions, get_tool_definitions
 
 
 @cache  # one client for the whole app: it keeps the connection open
@@ -34,11 +34,24 @@ def ask_openai_for_next_action(conversation_history: list[dict], evaluation_id: 
         {"new_conversation_items": [{"type": "function_call", "name": "read_tender", "call_id": "...", "arguments": "{...}"}],
          "token_usage": {"input": 2100, "cached": 1800, "output": 45}}
     """
-    # Step 1: Put the prompt, the conversation and the tools together
     request = _create_request(conversation_history)
-    trace_title = trace_steps.title_of_openai_call(evaluation_id, conversation_history)
+    return _ask_openai(request, trace_steps.title_of_openai_call(evaluation_id, conversation_history))
+
+
+def ask_openai_in_chat(conversation: list[dict], may_use_tools: bool) -> dict:
+    """The same for a question in the chat (chat.py). Here the model may also answer in words, without a tool."""
+    request = _create_request(conversation) | {
+        "instructions": Path(__file__).with_name("chat_instructions.md").read_text(),
+        "tools": get_chat_tool_definitions(),
+        "tool_choice": "auto" if may_use_tools else "none",
+    }
+    return _ask_openai(request, "AI generation")
+
+
+def _ask_openai(request: dict, trace_title: str) -> dict:
+    """Send one request, record it in Langfuse, and return the new conversation items and the tokens."""
     with trace_steps.open_openai_call(trace_title, request) as trace_step:
-        # Step 2: Send it. OpenAI selects a tool and fills in its input
+        # Step 1: Send it. OpenAI selects a tool and fills in its input
         raw_response = _send_request(request)
         response = raw_response.parse()
         new_conversation_items = []
@@ -46,17 +59,17 @@ def ask_openai_for_next_action(conversation_history: list[dict], evaluation_id: 
             # model_dump() turns an object of the library into a dictionary, so we can save it in the state
             new_conversation_items.append(item.model_dump(mode="json", exclude_none=True))
 
-        # Step 3: Show the response in Langfuse
+        # Step 2: Show the response in Langfuse
         trace_steps.add_openai_response(trace_step, trace_title, raw_response, response, new_conversation_items)
 
-        # Step 4: An answer that was cut off is not useful
+        # Step 3: An answer that was cut off is not useful
         if response.status != "completed":
             incomplete_reason = response.status
             if response.incomplete_details:
                 incomplete_reason = response.incomplete_details.reason
             raise AgentStopped(f"OpenAI stopped before it finished ({incomplete_reason}). Press Continue to try again.")
 
-    # Step 5: Count the tokens. The screen shows the total
+    # Step 4: Count the tokens. The screen shows the total
     token_usage = {
         "input": response.usage.input_tokens,
         "cached": response.usage.input_tokens_details.cached_tokens,

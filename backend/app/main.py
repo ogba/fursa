@@ -17,9 +17,9 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import setup
-from .api import company, runs, system, tenders
+from .api import chat, company, runs, system, tenders
 from .config import settings
-from .database import evaluation_store
+from .database import chat_store, evaluation_store
 from .mcp.client import McpServerDown
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -31,6 +31,7 @@ async def prepare_app(_: FastAPI):
     setup.main()
     # A thread does not survive a restart. So an evaluation that is still "running" was cut off
     evaluation_store.mark_interrupted_evaluations_as_stopped()
+    chat_store.mark_interrupted_questions_as_failed()
     yield
 
 
@@ -40,6 +41,7 @@ app = FastAPI(title="Fursa", lifespan=prepare_app)
 # Step 2: Add the addresses. A router is a group of addresses from one file
 app.include_router(tenders.router, prefix="/api")
 app.include_router(runs.router, prefix="/api")
+app.include_router(chat.router, prefix="/api")
 app.include_router(company.router, prefix="/api")
 app.include_router(system.router, prefix="/api")
 

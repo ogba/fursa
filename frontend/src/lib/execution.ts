@@ -56,7 +56,7 @@ function createThinkStep(event: Step, events: Step[], index: number, isRunning: 
   const thisTurn = events.slice(index + 1, nextThought === -1 ? undefined : nextThought);
   const chosenTools = thisTurn.filter((e) => e.kind === "tool_call");
   const hasStopped = next.kind === "stopped";
-  const handsInAnswer = next.kind === "node" && next.node === "check";
+  const handsInAnswer = next.kind === "answered" || (next.kind === "node" && next.node === "check");
   return {
     id: event.id,
     place: "think",

@@ -1,11 +1,12 @@
 """The database tables, and how to open a connection to PostgreSQL.
 
-There are four tables:
+There are five tables:
 
     records   the tenders and our company, one row each
     files     the original PDF of each tender, and its logo
     runs      one row for each evaluation
     events    the visible steps of each analysis, in order
+    chat      the questions about a finished evaluation, with their answers
 
 Each class below is one table, and each line in it is one column. An object of the class is one row.
 
@@ -82,6 +83,23 @@ class EvaluationEvent(Base):
     evaluation_id: Mapped[str] = mapped_column("run_id", ForeignKey("runs.id", ondelete="CASCADE"), index=True)
     happened_at: Mapped[datetime] = mapped_column("at", DateTime(timezone=True), default=current_time)
     data: Mapped[dict] = mapped_column(JSONB)
+
+
+class ChatQuestion(Base):
+    """One question in the chat about an evaluation, with the steps and the answer of the agent."""
+
+    __tablename__ = "chat"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    evaluation_id: Mapped[str] = mapped_column("run_id", ForeignKey("runs.id", ondelete="CASCADE"), index=True)
+    question: Mapped[str] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="working")  # working, answered, failed
+    answer: Mapped[str] = mapped_column(Text, default="")
+    error_message: Mapped[str] = mapped_column("error", Text, default="")
+    steps: Mapped[list] = mapped_column(JSONB, default=list)  # what the screen shows, like the events of an evaluation
+    conversation_items: Mapped[list] = mapped_column(JSONB, default=list)  # what the AI model remembers
+    token_usage: Mapped[dict] = mapped_column("usage", JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=current_time)
+    working_seconds: Mapped[float] = mapped_column("seconds", Float, default=0)
 
 
 @cache  # one engine for the whole app: it keeps a pool of open connections

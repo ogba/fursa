@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     # The agent
     agent_max_turns: int = 16  # how many times the agent may think in one evaluation
     agent_max_returns: int = 3  # how many times an answer may fail its checks
+    chat_max_turns: int = 8  # how many times the agent may think about one question in the chat
     agent_step_seconds: float = 1.2  # a pause after each step of the built-in rules, so people can follow
     max_price_rise_pct: float = 10  # above this, "raise the price" becomes "don't bid"
 

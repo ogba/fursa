@@ -12,14 +12,17 @@ import { both, num, pct, t, tx } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import * as words from "@/lib/words";
 
-export function StepInspector({ step, runId }: { step: AgentStep; runId: string }) {
+type StepInspectorProps = { step: AgentStep; runId: string; isNarrow?: boolean };
+
+/** isNarrow: inside the chat, where the title is already above it and the charts have little room. */
+export function StepInspector({ step, runId, isNarrow }: StepInspectorProps) {
   const [format, setFormat] = useState("readable"); // stays the same when you open another step
   const hasData = step.input !== undefined || step.output !== undefined;
   return (
-    <article data-testid="inspector" className="@container grid content-start gap-4 p-5">
+    <article data-testid="inspector" className={cn("@container grid content-start gap-4", isNarrow ? "p-3.5" : "p-5")}>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="font-semibold tracking-[-0.01em]">
+          <h2 className={cn("font-semibold tracking-[-0.01em]", isNarrow && "sr-only")}>
             {step.title}
             {step.requirement && (
               <span className="ms-2 font-mono text-[0.8125rem] font-normal text-muted-foreground">
@@ -77,12 +80,12 @@ export function StepInspector({ step, runId }: { step: AgentStep; runId: string 
             <Json title={t("Output")} value={step.output} />
           ) : (
             <Block title={t("Output")}>
-              {step.finding && step.place !== "think" && (
+              {step.finding && step.place !== "think" && !isNarrow && (
                 <p className="mb-4 text-sm">
                   <bdi>{step.finding}</bdi>
                 </p>
               )}
-              <ReadableOutput step={step} />
+              <ReadableOutput step={step} isNarrow={isNarrow} />
             </Block>
           )}
         </div>
@@ -162,7 +165,7 @@ function describeValue(value: any): string {
   return typeof value === "object" ? JSON.stringify(value) : tx(String(value));
 }
 
-function ReadableOutput({ step }: { step: AgentStep }) {
+function ReadableOutput({ step, isNarrow }: { step: AgentStep; isNarrow?: boolean }) {
   const output = step.output as any;
   if (step.place === "think") return <Thought step={step} />;
   if (!output || output.error) return null;
@@ -199,9 +202,11 @@ function ReadableOutput({ step }: { step: AgentStep }) {
         />
       );
     case "calculate_profit":
-      return <PriceToProfitChart cost={output} />;
+      return <PriceToProfitChart cost={output} isNarrow={isNarrow} />;
     case "compare_ways_to_deliver":
-      return <MarginChart ways={uniqueWays(output.ways)} minimum={output.ways[0].minimum_margin_pct} />;
+      return (
+        <MarginChart ways={uniqueWays(output.ways)} minimum={output.ways[0].minimum_margin_pct} isNarrow={isNarrow} />
+      );
     case "predict_win_chance":
       return (
         <div className="grid max-w-sm gap-2">

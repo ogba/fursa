@@ -4,6 +4,7 @@
  *    steps        how the agent worked: the workflow, the replay, and the input and output of each step */
 import { Download, Ellipsis, ExternalLink, FileText, Printer } from "lucide-react";
 import { lazy, Suspense, useState } from "react";
+import { Chat } from "@/components/evaluation/chat";
 import { DocumentSheet, type DocumentPlace } from "@/components/document/document-sheet";
 import { Recommendation } from "@/components/evaluation/recommendation";
 import { Walkthrough } from "@/components/evaluation/walkthrough";
@@ -22,6 +23,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api, useAction, useData, useRun, type Run, type Settings, type Tender } from "@/lib/api";
 import { both, t, time } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 
 const Execution = lazy(() => import("@/components/evaluation/execution"));
 
@@ -51,7 +53,7 @@ function LoadedEvaluation({ run, steps, loaded, setRun, tab, settings }: LoadedP
   const continueRun = () => act(async () => setRun(await api(`/runs/${run.id}/continue`, "POST")));
 
   return (
-    <div className="flex flex-1 flex-col gap-5">
+    <div className={cn("flex flex-1 flex-col gap-5", hasResult && "pb-14") /* room for the chat button */}>
       <PageHeader
         title={both(tender, "title")}
         logoOf={tender}
@@ -106,6 +108,7 @@ function LoadedEvaluation({ run, steps, loaded, setRun, tab, settings }: LoadedP
           <Execution run={run} events={steps} />
         </Suspense>
       )}
+      {hasResult && <Chat run={run} tender={tender} settings={settings} />}
       <DocumentSheet tender={tender} place={documentPlace} close={() => setDocumentPlace(null)} />
     </div>
   );

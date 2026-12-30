@@ -12,6 +12,14 @@ from app.agent.state import create_initial_state
 from app.config import settings
 from app.database import evaluation_store, event_store
 
+CHAT_ANSWER = {
+    "type": "message",
+    "id": "msg_1",
+    "role": "assistant",
+    "status": "completed",
+    "content": [{"type": "output_text", "text": "A partner may do 30%.", "annotations": []}],
+}
+
 
 class FakeOpenAI(BaseHTTPRequestHandler):
     """Thinks with our written rules, but speaks like OpenAI. Its first answer is wrong on purpose."""
@@ -27,6 +35,16 @@ class FakeOpenAI(BaseHTTPRequestHandler):
         FakeOpenAI.received_requests.append(request_body)
         if self.status != 200:
             self.reply(self.status, {"error": {"message": "no", "type": "x"}})
+            return
+
+        # In the chat the model may choose. The fake one searches the rules once, and then answers in words
+        if request_body["tool_choice"] != "required":
+            if request_body["input"][-1].get("role") == "user":
+                arguments = json.dumps({"why": "To find the rule.", "query": "partners"})
+                search = {"type": "function_call", "name": "search_rules", "call_id": "chat1", "arguments": arguments}
+                self.reply(200, create_openai_response([search]))
+            else:
+                self.reply(200, create_openai_response([]) | {"output": [CHAT_ANSWER]})
             return
 
         # Step 2: Let the built-in rules choose the next tools

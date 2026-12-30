@@ -156,6 +156,23 @@ def record_built_in_rules(
     )
 
 
+# ---- The chat about a finished evaluation -----------------------------------------------
+
+
+def open_chat_question(evaluation_id: str, question_id: int, question: str):
+    """One question in the chat. It has its own trace, apart from the evaluation."""
+    trace_title = recorder.title_with_detail("Chat", question[:100])
+    trace_key = recorder.chat_trace_key(evaluation_id, question_id)
+    return recorder.record_step(trace_title, "agent", {"question": question}, evaluation_id=trace_key)
+
+
+def open_chat_tool_call(tool_call_id: str, tool_name: str, reason: str, arguments: dict):
+    """One tool call for a question."""
+    return recorder.record_step(
+        f"Tool · {tool_name}", "tool", arguments, metadata={"why": reason, "call_id": tool_call_id}
+    )
+
+
 # ---- Tools and guardrails -----------------------------------------------------------------
 
 

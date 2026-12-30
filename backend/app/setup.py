@@ -13,13 +13,14 @@ import psycopg
 from psycopg import sql
 from sqlalchemy import delete, select
 
-from .agent import evaluation_manager
+from .agent import chat, evaluation_manager
 from .agent.graph import get_agent
 from .config import settings
 from .database import tender_store
 from .database.tables import (
     COMPANY_ID,
     Base,
+    ChatQuestion,
     Evaluation,
     EvaluationEvent,
     Record,
@@ -69,14 +70,14 @@ def reset() -> None:
     The "reset" button (api/company.py), the first start and the tests use this.
     """
     # Step 1: Stop if the agent works now. It would write into data that is gone
-    if evaluation_manager.is_any_evaluation_working():
+    if evaluation_manager.is_any_evaluation_working() or chat.is_any_question_working():
         raise RuntimeError("The agent is still working. Wait for it to finish.")
 
     # Step 2: Delete our rows and load the first data again
     company = json.loads((settings().data_dir / "company.json").read_text())
     with open_session() as session:
         old_evaluation_ids = list(session.scalars(select(Evaluation.id)))
-        for table in (EvaluationEvent, Evaluation, StoredFile, Record):
+        for table in (ChatQuestion, EvaluationEvent, Evaluation, StoredFile, Record):
             session.execute(delete(table))
         session.add(Record(id=COMPANY_ID, data=company))
         tender_store.load_included_tenders(session)
