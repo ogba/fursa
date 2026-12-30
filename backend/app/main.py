@@ -48,16 +48,24 @@ def only(role: str):
 
 # ---- Tenders ------------------------------------------------------------------
 
+NO_ENGLISH = {"title_en": None, "agency_en": None}
+SORTS = {"newest": Tender.published.desc(), "oldest": Tender.published, "match": Tender.ml_fit.desc()}
+
+
 def tender_row(t: Tender) -> dict:
     return {
-        "ref": t.ref, "title": t.title, "agency": t.agency, "activity": t.activity, "type": t.type, "sector": t.sector,
+        **setup.english().get(t.ref, NO_ENGLISH), "ref": t.ref, "title": t.title, "agency": t.agency, "activity": t.activity, "type": t.type, "sector": t.sector,
         "published": t.published.isoformat(), "fit": t.ml_fit, "predicted": t.ml_sectors, "law": rag.regime_for(t.published),
     }
 
 
 @app.get("/api/tenders")
-def list_tenders(q: str = "", sector: str = "", match: bool = False, hidden: bool = False, page: int = 1) -> dict:
-    """match: fits our company. hidden: fits us, but the agency filed it under another sector."""
+def list_tenders(
+    q: str = "", sector: str = "", match: bool = False, hidden: bool = False, documents: bool = False, evaluated: bool = False,
+    sort: Literal["newest", "oldest", "match"] = "newest", page: int = 1,
+) -> dict:
+    """match: fits our company. hidden: fits us, but the agency filed it under another sector.
+    documents: we have its requirements. evaluated: someone here has already analysed it."""
     ours = company.load()["profile"]["sectors"]
     query = select(Tender)
     for word in q.split()[:6]:
@@ -68,11 +76,20 @@ def list_tenders(q: str = "", sector: str = "", match: bool = False, hidden: boo
         query = query.where(Tender.ml_fit >= settings().good_fit)
     if hidden:
         query = query.where(Tender.sector.not_in(ours))
+    if documents:
+        query = query.where(Tender.ref.in_(select(TenderDocument.tender_ref)))
+    if evaluated:
+        query = query.where(Tender.ref.in_(select(Assessment.tender_ref)))
     with session() as s:
         total = s.scalar(select(func.count()).select_from(query.subquery()))
-        rows = s.scalars(query.order_by(Tender.published.desc(), Tender.ref).limit(20).offset(max(page - 1, 0) * 20)).all()
+        rows = s.scalars(query.order_by(SORTS[sort], Tender.ref).limit(20).offset(max(page - 1, 0) * 20)).all()
         sectors = s.scalars(select(Tender.sector).distinct().order_by(Tender.sector)).all()
-    return {"total": total, "sectors": sectors, "tenders": [tender_row(t) for t in rows]}
+        refs = [t.ref for t in rows]
+        with_documents = set(s.scalars(select(TenderDocument.tender_ref).where(TenderDocument.tender_ref.in_(refs))))
+        latest = {r.tender_ref: run_row(r) for r in s.scalars(select(Assessment).where(Assessment.tender_ref.in_(refs)).order_by(Assessment.version))}
+    return {"total": total, "sectors": sectors, "tenders": [
+        {**tender_row(t), "has_documents": t.ref in with_documents, "latest": latest.get(t.ref)} for t in rows
+    ]}
 
 
 @app.get("/api/tenders/{ref}")
@@ -130,7 +147,7 @@ class Decision(BaseModel):
 def run_row(r: Assessment) -> dict:
     result = r.result or {}
     return {
-        "id": r.id, "ref": r.tender_ref, "title": r.case["tender"]["title"], "agency": r.case["tender"]["agency"], "scenario": r.scenario,
+        **setup.english().get(r.tender_ref, NO_ENGLISH), "id": r.id, "ref": r.tender_ref, "title": r.case["tender"]["title"], "agency": r.case["tender"]["agency"], "scenario": r.scenario,
         "version": r.version, "status": r.status, "mode": r.mode, "sample": r.sample, "created_at": r.created_at.isoformat(),
         "decision": result.get("decision"), "headline": result.get("headline"), "changed": r.changes != company.Changes().model_dump(),
     }
@@ -170,7 +187,7 @@ def get_run(run_id: str) -> dict:
     return {
         **run_row(run), "result": run.result, "usage": run.usage, "cost": numbers.cost(run.usage), "seconds": run.seconds, "error": run.error,
         "decisions": run.decisions, "changes": run.changes, "requirements": run.case["requirements"], "documents": run.case["documents"],
-        "law": run.case["regime"], "articles": articles_for(run.result), "versions": [run_row(v) for v in versions],
+        "law": run.case["regime"], "published": run.case["tender"]["published"], "policy": run.case["company"]["finance"], "articles": articles_for(run.result), "versions": [run_row(v) for v in versions],
     }
 
 
@@ -283,7 +300,9 @@ def get_recording(scenario: str) -> dict:
     if not found:
         raise HTTPException(404, "This scenario has not been recorded yet. Run it once first.")
     data = {k: v for k, v in found.data.items() if k != "case"}
-    return {**data, "requirements": found.data["case"]["requirements"], "articles": articles_for(data["result"]),
+    return {**data, **setup.english().get(data["ref"], NO_ENGLISH), "requirements": found.data["case"]["requirements"], "documents": found.data["case"]["documents"],
+            "law": found.data["case"]["regime"], "published": found.data["case"]["tender"]["published"], "agency": found.data["case"]["tender"]["agency"],
+            "articles": articles_for(data["result"]),
             "title": found.data["case"]["tender"]["title"], "mode": found.mode, "recorded_at": found.recorded_at.isoformat()}
 
 

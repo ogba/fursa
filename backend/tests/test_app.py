@@ -99,3 +99,20 @@ def test_search_and_filters(api):
     assert api.get("/api/tenders?q=100%25").status_code == 200
     assert api.get(f"/api/tenders?q={STRONG}").json()["total"] == 1
     assert api.get("/api/tenders/nope").status_code == 404
+
+
+def test_the_tender_list_can_be_narrowed_and_sorted(api):
+    ready = api.get("/api/tenders?documents=true").json()
+    assert ready["total"] >= 7 and all(t["has_documents"] for t in ready["tenders"])
+    seen = api.get("/api/tenders?evaluated=true").json()
+    assert seen["total"] >= 3 and all(t["latest"]["status"] for t in seen["tenders"])
+    scores = [t["fit"] for t in api.get("/api/tenders?sort=match").json()["tenders"]]
+    assert scores == sorted(scores, reverse=True)
+    assert api.get("/api/tenders?sort=price").status_code == 422
+    strong = api.get(f"/api/tenders/{STRONG}").json()
+    assert strong["title_en"].startswith("Services to develop AI")
+
+
+def test_a_run_shows_the_money_rules_it_used(api):
+    run = api.get(f"/api/assessments/{api.get('/api/assessments').json()[0]['id']}").json()
+    assert run["policy"]["min_margin_pct"] > 0 and run["published"] and run["law"] in ("2019", "2026")

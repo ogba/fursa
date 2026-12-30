@@ -97,6 +97,13 @@ def scenarios() -> list[dict]:
     return _read("scenarios.json")["scenarios"]
 
 
+@cache
+def english() -> dict[str, dict]:
+    """English names for the few tenders in our demo. The public list is Arabic only."""
+    demo = _read("scenarios.json")
+    return {x["ref"]: {"title_en": x["title_en"], "agency_en": x["agency_en"]} for x in demo["scenarios"] + demo["samples"]}
+
+
 def load_company() -> None:
     with session() as s:
         s.execute(delete(CompanyRecord))
