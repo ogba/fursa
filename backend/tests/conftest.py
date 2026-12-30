@@ -15,7 +15,7 @@ os.environ |= {
 import pytest
 
 from app import setup
-from app.agent import run_manager, tool_definitions
+from app.agent import evaluation_manager, tool_definitions
 from app.config import Settings, settings
 from app.mcp import client as mcp_client
 from app.mcp import server as mcp_server
@@ -34,7 +34,7 @@ def ready():
 @pytest.fixture(autouse=True)
 def fresh(monkeypatch):
     """Every test starts with fresh data. The MCP server runs in memory: the same protocol, without a network."""
-    monkeypatch.setattr(mcp_client, "server_address", lambda: mcp_server.server)
+    monkeypatch.setattr(mcp_client, "get_server_address", lambda: mcp_server.server)
     mcp_client.list_tools.cache_clear()
     tool_definitions.get_tool_definitions.cache_clear()
     setup.reset()
@@ -44,9 +44,9 @@ def fresh(monkeypatch):
 def analyse():
     """Run the agent on one tender and wait for the end."""
 
-    def go(tender_id: str, mode: str = "offline") -> str:
-        run_id = run_manager.create_run(tender_id, mode)
-        run_manager.begin_run(run_id, wait=True)
-        return run_id
+    def run_agent(tender_id: str, execution_mode: str = "offline") -> str:
+        evaluation_id = evaluation_manager.create_evaluation(tender_id, execution_mode)
+        evaluation_manager.start_evaluation(evaluation_id, wait_until_finished=True)
+        return evaluation_id
 
-    return go
+    return run_agent

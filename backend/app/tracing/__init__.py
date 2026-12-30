@@ -1,1 +1,1 @@
-"""Record every step of a run in Langfuse."""
+"""Record every step of an evaluation in Langfuse."""

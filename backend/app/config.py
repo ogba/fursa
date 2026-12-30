@@ -29,7 +29,7 @@ class Settings(BaseSettings):
     openai_max_output_tokens: int = 8000
 
     # The agent
-    agent_max_turns: int = 16  # how many times the agent may think in one run
+    agent_max_turns: int = 16  # how many times the agent may think in one evaluation
     agent_max_returns: int = 3  # how many times an answer may fail its checks
     agent_step_seconds: float = 1.2  # a pause after each step of the built-in rules, so people can follow
     max_price_rise_pct: float = 10  # above this, "raise the price" becomes "don't bid"
@@ -69,7 +69,7 @@ class Settings(BaseSettings):
     frontend_dir: Path = ROOT / "frontend" / "dist"
 
     @property
-    def live_ready(self) -> bool:
+    def openai_key_is_set(self) -> bool:
         """Is there an OpenAI key? Without one, only the built-in rules work."""
         return bool(self.openai_api_key.get_secret_value())
 

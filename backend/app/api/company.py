@@ -11,11 +11,11 @@ from ..database import company_store
 router = APIRouter()
 
 
-class Available(BaseModel):
+class AvailabilityRequest(BaseModel):
     available: bool
 
 
-class MoneyRules(BaseModel):
+class MoneyRulesRequest(BaseModel):
     """All in percent. The limits keep partner + guarantee + margin below 100% of the price."""
 
     overhead_pct: float = Field(ge=0, le=100)
@@ -31,25 +31,25 @@ def get_company() -> dict:
 
 
 @router.put("/company/finance")
-def set_money_rules(body: MoneyRules) -> dict:
+def update_money_rules(request_body: MoneyRulesRequest) -> dict:
     try:
-        return company_store.set_money_rules(body.model_dump())
+        return company_store.update_money_rules(request_body.model_dump())
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 
 
 @router.put("/company/{kind}/{record_id}")
-def set_available(kind: Literal["employees", "partners"], record_id: str, body: Available) -> dict:
+def set_availability(kind: Literal["employees", "partners"], record_id: str, request_body: AvailabilityRequest) -> dict:
     """Mark one person or partner as free or busy."""
     try:
-        return company_store.set_available(kind, record_id, body.available)
+        return company_store.set_availability(kind, record_id, request_body.available)
     except ValueError as error:
         raise HTTPException(404, str(error)) from error
 
 
 @router.post("/reset")
 def reset() -> dict:
-    """Delete all runs and uploads, and start fresh."""
+    """Delete all evaluations and uploads, and start fresh."""
     try:
         setup.reset()
     except RuntimeError as error:

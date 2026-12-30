@@ -1,6 +1,6 @@
-"""Langfuse records each run, so you can follow it from the question to the person's decision.
+"""Langfuse records each evaluation, so you can follow it from the question to the person's decision.
 
-One run is one trace. A trace has steps, and a step can have smaller steps inside:
+One evaluation is one trace. A trace has steps, and a step can have smaller steps inside:
 
     Evaluation · T-102 · Move the property service to the cloud
       01 · Input · request and tender
@@ -14,9 +14,9 @@ One run is one trace. A trace has steps, and a step can have smaller steps insid
 
 How the other files use it:
 
-    with recorder.record_step("Tool · read_tender", "tool", arguments) as step:
+    with recorder.record_step("Tool · read_tender", "tool", arguments) as trace_step:
         result = ...
-        step.update(output=result)
+        trace_step.update(output=result)
 
 We record only what really happened. What must stay out is in privacy.py.
 Without Langfuse keys in .env, nothing is recorded and the app works the same.
@@ -47,29 +47,31 @@ def langfuse_client() -> Langfuse | None:
         public_key=public_key,
         secret_key=secret_key,
         base_url=settings().langfuse_base_url,
-        mask=privacy.clean,  # runs on everything before it leaves the app
+        mask=privacy.clean_for_langfuse,  # runs on everything before it leaves the app
         flush_interval=1,  # steps appear in Langfuse while the agent still works
         tracer_provider=TracerProvider(),  # only our steps: the MCP library's own ones would repeat them
     )
 
 
-def trace_id_for(run_id: str) -> str:
-    """Always the same for one run, so a run that stops and continues stays one trace."""
-    return Langfuse.create_trace_id(seed=run_id)
+def trace_id_for(evaluation_id: str) -> str:
+    """Always the same for one evaluation, so one that stops and continues stays one trace."""
+    return Langfuse.create_trace_id(seed=evaluation_id)
 
 
-def trace_link(run_id: str) -> str | None:
+def trace_link(evaluation_id: str) -> str | None:
     """The address of the trace, for the button on the screen."""
     if not langfuse_client():
         return None
-    return f"{settings().langfuse_public_url}/project/{settings().langfuse_project}/traces/{trace_id_for(run_id)}"
+    return (
+        f"{settings().langfuse_public_url}/project/{settings().langfuse_project}/traces/{trace_id_for(evaluation_id)}"
+    )
 
 
-# ---- Record a run and its steps ------------------------------------------------
+# ---- Record an evaluation and its steps ------------------------------------------------
 
 
 @contextmanager
-def record_run(run_id: str, tender: dict, number: int, mode: str):
+def record_evaluation(evaluation_id: str, tender: dict, analysis_number: int, execution_mode: str):
     """Put labels on everything inside: the name of the trace, its tags, and "hide" for a private tender.
 
     The labels also travel to the MCP server, because of as_baggage=True.
@@ -80,39 +82,39 @@ def record_run(run_id: str, tender: dict, number: int, mode: str):
 
     # Step 1: Prepare the labels
     is_private = privacy.tender_is_private(tender["id"])
-    labels = context.get_current()
+    trace_labels = context.get_current()
     if is_private:
-        labels = baggage.set_baggage(privacy.HIDE_LABEL, "yes")
-        trace_name = f"{tender['id']} · analysis {number}"
+        trace_labels = baggage.set_baggage(privacy.HIDE_LABEL, "yes")
+        trace_name = f"{tender['id']} · analysis {analysis_number}"
     else:
-        trace_name = f"{tender['id']} · {tender['title'][:120]} · analysis {number}"
+        trace_name = f"{tender['id']} · {tender['title'][:120]} · analysis {analysis_number}"
 
     # Step 2: Work with the labels on. At the end, take them off again
-    token = context.attach(labels)
+    context_token = context.attach(trace_labels)
     try:
         with propagate_attributes(
             trace_name=trace_name,
             session_id=tender["id"],  # a session shows every analysis of one tender
-            tags=[tender["id"], "AI model" if mode == "live" else "built-in rules"],
-            metadata={"run_id": run_id},
+            tags=[tender["id"], "AI model" if execution_mode == "live" else "built-in rules"],
+            metadata={"run_id": evaluation_id},
             as_baggage=True,
         ):
             yield
     finally:
-        context.detach(token)
+        context.detach(context_token)
 
 
 @contextmanager
 def use_labels_from_app(call_details):
     """For the MCP server: work under the labels that the app sent with its call."""
-    token = context.attach(extract(call_details or {}, context.get_current()))
+    context_token = context.attach(extract(call_details or {}, context.get_current()))
     try:
         yield
     finally:
-        context.detach(token)
+        context.detach(context_token)
 
 
-class NothingToRecord:
+class IgnoredTraceStep:
     """Takes the place of a step when Langfuse is off, so the other files need no "if"."""
 
     def update(self, **_) -> None:
@@ -120,32 +122,32 @@ class NothingToRecord:
 
 
 @contextmanager
-def record_step(name: str, kind: str, step_input=None, run_id: str = "", **more):
+def record_step(name: str, step_type: str, step_input=None, evaluation_id: str = "", **observation_details):
     """Record one step, inside the step that is open now.
 
-    name      what the person reads in Langfuse
-    kind      the kind of step in Langfuse: agent, generation, tool, retriever, guardrail, chain or span
-    run_id    only for the first step of a part: it puts the step at the top of that run's trace
+    name            what the person reads in Langfuse
+    step_type       the type of step in Langfuse: agent, generation, tool, retriever, guardrail, chain or span
+    evaluation_id   only for the first step of a part: it puts the step at the top of that evaluation's trace
     """
     is_inside_a_step = trace.get_current_span().get_span_context().is_valid
-    if not langfuse_client() or not (run_id or is_inside_a_step):
-        # Work outside a run, such as a health check, is not recorded
-        yield NothingToRecord()
+    if not langfuse_client() or not (evaluation_id or is_inside_a_step):
+        # Work outside an evaluation, such as a health check, is not recorded
+        yield IgnoredTraceStep()
         return
 
-    trace_context = {"trace_id": trace_id_for(run_id)} if run_id else None
-    problem = None
+    trace_context = {"trace_id": trace_id_for(evaluation_id)} if evaluation_id else None
+    raised_error = None
     with langfuse_client().start_as_current_observation(
-        trace_context=trace_context, name=name, as_type=kind, input=step_input, **more
-    ) as step:
+        trace_context=trace_context, name=name, as_type=step_type, input=step_input, **observation_details
+    ) as trace_step:
         try:
-            yield step
+            yield trace_step
         except Exception as error:  # noqa: BLE001 - it is raised again below
-            problem = error
-            step.update(level="ERROR", status_message=_describe_error(error))
+            raised_error = error
+            trace_step.update(level="ERROR", status_message=_describe_error(error))
     # We raise the error outside the "with". Inside, the library would copy its full text into the record.
-    if problem:
-        raise problem
+    if raised_error:
+        raise raised_error
 
 
 def _describe_error(error: Exception) -> str:
@@ -156,10 +158,10 @@ def _describe_error(error: Exception) -> str:
     return type(error).__name__
 
 
-def record_finished_step(name: str, kind: str, step_input=None, output=None, **more) -> None:
+def record_finished_step(name: str, step_type: str, step_input=None, output=None, **observation_details) -> None:
     """Record something that already happened."""
-    with record_step(name, kind, step_input, **more) as step:
-        step.update(output=output)
+    with record_step(name, step_type, step_input, **observation_details) as trace_step:
+        trace_step.update(output=output)
 
 
 def title_with_detail(title: str, detail: str) -> str:
@@ -172,7 +174,7 @@ def title_with_detail(title: str, detail: str) -> str:
 def prepare(build_content: Callable, *arguments):
     """Prepare the content of a step with a function from trace_content.py.
 
-    A mistake here must never stop a run, so we write it in the log and go on.
+    A mistake here must never stop an evaluation, so we write it in the log and go on.
     """
     if not langfuse_client():
         return None
@@ -183,15 +185,15 @@ def prepare(build_content: Callable, *arguments):
         return {"note": "This part could not be prepared. See the log of the app."}
 
 
-# ---- After a run ----------------------------------------------------------------
+# ---- After an evaluation ----------------------------------------------------------------
 
 
-def save_score(run_id: str, name: str, value: str, comment: str) -> None:
-    """Save the person's decision next to the run, so good and bad answers can be compared later."""
+def save_score(evaluation_id: str, name: str, value: str, comment: str) -> None:
+    """Save the person's decision next to the evaluation, so good and bad answers can be compared later."""
     if not langfuse_client():
         return
     langfuse_client().create_score(
-        trace_id=trace_id_for(run_id),
+        trace_id=trace_id_for(evaluation_id),
         name=name,
         value=value,
         data_type="CATEGORICAL",

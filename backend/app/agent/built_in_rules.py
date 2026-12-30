@@ -9,8 +9,8 @@ The rules look at what the tools found so far and pick the next step:
 They only understand simple sentences, like the ones in our mock documents.
 A requirement they can't read becomes "unclear". They never guess.
 
-"log" in this file is the list of finished tool calls from the notebook:
-    [{"tool": "check_team", "args": {...}, "result": {...}}, ...]
+"finished_tool_calls" in this file comes from the evidence:
+    [{"tool_name": "check_team", "arguments": {...}, "result": {...}}, ...]
 """
 
 import json
@@ -21,28 +21,29 @@ from typing import NamedTuple
 from ..config import settings
 from ..documents import tender_details
 from ..rag import rulebook
-from .answer import SUBMIT_ANSWER
+from .answer import SUBMIT_ANSWER_TOOL
 from .guardrails import is_small_price_rise
 
 
-class PlannedCall(NamedTuple):
+class PlannedToolCall(NamedTuple):
     """One tool that we want to call."""
 
-    tool: str
-    why: str  # a sentence for the person who is watching
+    tool_name: str
+    reason: str  # a sentence for the person who is watching
     arguments: dict
 
 
-def choose_tool_calls(case: dict, notebook: dict, question: str) -> list[dict]:
+def choose_tool_calls(tender_and_company_context: dict, tool_evidence: dict, investigation_request: str) -> list[dict]:
     """The next tool calls, in the same format that OpenAI uses."""
     tool_calls = []
-    for planned in _plan(case, notebook["log"], question):
+    finished_tool_calls = tool_evidence["finished_tool_calls"]
+    for planned_call in _plan_next_tool_calls(tender_and_company_context, finished_tool_calls, investigation_request):
         tool_calls.append(
             {
                 "type": "function_call",
                 "call_id": f"offline_{secrets.token_hex(6)}",
-                "name": planned.tool,
-                "arguments": json.dumps({"why": planned.why, **planned.arguments}),
+                "name": planned_call.tool_name,
+                "arguments": json.dumps({"why": planned_call.reason, **planned_call.arguments}),
             }
         )
     return tool_calls
@@ -51,122 +52,137 @@ def choose_tool_calls(case: dict, notebook: dict, question: str) -> list[dict]:
 # ---- Choosing the next step ----------------------------------------------------
 
 
-def _plan(case: dict, log: list[dict], question: str) -> list[PlannedCall]:
+def _plan_next_tool_calls(
+    tender_and_company_context: dict, finished_tool_calls: list[dict], investigation_request: str
+) -> list[PlannedToolCall]:
     """Go through the steps in order, and return the first one that is not done yet."""
     # Step 1: Read the tender
-    if not log:
-        return [PlannedCall("read_tender", "First I read the full document.", {})]
-    if question:
-        return _look_again(log, question)
+    if not finished_tool_calls:
+        return [PlannedToolCall("read_tender", "First I read the full document.", {})]
+    if investigation_request:
+        return _plan_investigation(finished_tool_calls, investigation_request)
 
     # Step 2: Search the rules
-    if not _entries(log, "search_rules"):
+    if not _find_calls_of_tool(finished_tool_calls, "search_rules"):
         query = "Which papers and requirements must every bidder have?"
-        return [PlannedCall("search_rules", "I look for the rules that apply.", {"query": query})]
+        return [PlannedToolCall("search_rules", "I look for the rules that apply.", {"query": query})]
 
     # Step 3: Check every requirement, all at once
-    checks = _plan_checks(case)
-    checks_are_done = any("requirement_id" in entry["args"] for entry in log)
-    if checks and not checks_are_done:
-        return checks
+    planned_checks = _plan_checks(tender_and_company_context)
+    checks_are_done = any("requirement_id" in tool_call["arguments"] for tool_call in finished_tool_calls)
+    if planned_checks and not checks_are_done:
+        return planned_checks
 
     # Step 4: Look for a partner for everything that failed
-    failed = _failed_checks(log)
-    if failed and not _entries(log, "find_partner"):
-        return [_plan_partner_search(requirement_id, entry) for requirement_id, entry in failed.items()]
-    partner_id = _best_partner(log, failed)
-    gap_is_open = bool(failed) and not partner_id
+    failed_checks = _find_failed_checks(finished_tool_calls)
+    if failed_checks and not _find_calls_of_tool(finished_tool_calls, "find_partner"):
+        return [_plan_partner_search(requirement_id, tool_call) for requirement_id, tool_call in failed_checks.items()]
+    partner_id = _choose_partner(finished_tool_calls, failed_checks)
+    everything_is_covered = not failed_checks or bool(partner_id)
 
     # Step 5: Calculate the money, if the document says enough
-    budget = _read_budget(case, partner_id)
-    everything_is_clear = bool(case["requirements"]) and not _unclear_requirements(case)
-    if budget and everything_is_clear and not gap_is_open:
-        money_step = _plan_money_step(log, budget, partner_id)
-        if money_step:
-            return [money_step]
-    elif not gap_is_open and len(_entries(log, "search_rules")) < 2:
+    calculation_input = _read_calculation_input(tender_and_company_context, partner_id)
+    requirements = tender_and_company_context["requirements"]
+    everything_is_clear = bool(requirements) and not _find_unclear_requirements(tender_and_company_context)
+    if calculation_input and everything_is_clear and everything_is_covered:
+        planned_money_call = _plan_money_call(finished_tool_calls, calculation_input, partner_id)
+        if planned_money_call:
+            return [planned_money_call]
+    elif everything_is_covered and len(_find_calls_of_tool(finished_tool_calls, "search_rules")) < 2:
         query = "How can a bidder ask about unclear or missing information?"
         return [
-            PlannedCall("search_rules", "Details are missing. I check how we can ask the agency.", {"query": query})
+            PlannedToolCall("search_rules", "Details are missing. I check how we can ask the agency.", {"query": query})
         ]
 
     # Step 6: Hand in the answer
-    answer = _write_answer(case, log, failed, partner_id)
-    return [PlannedCall(SUBMIT_ANSWER, "I have what I need. I write the answer.", answer)]
+    answer = _write_answer(tender_and_company_context, finished_tool_calls, failed_checks, partner_id)
+    return [PlannedToolCall(SUBMIT_ANSWER_TOOL, "I have what I need. I write the answer.", answer)]
 
 
-def _look_again(log: list[dict], question: str) -> list[PlannedCall]:
-    """The person asked a question. Search the rules for it, and compare the ways to deliver."""
-    steps = [PlannedCall("search_rules", "I look into your question.", {"query": question})]
-    calculations = _entries(log, "calculate_profit")
+def _plan_investigation(finished_tool_calls: list[dict], investigation_request: str) -> list[PlannedToolCall]:
+    """The manager asked a question. Search the rules for it, and compare the ways to deliver."""
+    planned_calls = [PlannedToolCall("search_rules", "I look into your question.", {"query": investigation_request})]
+    calculations = _find_calls_of_tool(finished_tool_calls, "calculate_profit")
     if calculations:
-        same_arguments = calculations[-1]["args"]
-        steps.append(PlannedCall("compare_ways_to_deliver", "I look for a better way to do the work.", same_arguments))
-    return steps
+        same_arguments = calculations[-1]["arguments"]
+        planned_calls.append(
+            PlannedToolCall("compare_ways_to_deliver", "I look for a better way to do the work.", same_arguments)
+        )
+    return planned_calls
 
 
-def _plan_checks(case: dict) -> list[PlannedCall]:
-    checks = []
-    for requirement in case["requirements"]:
-        check = _plan_check(case, requirement)
-        if check:
-            checks.append(check)
-    return checks
+def _plan_checks(tender_and_company_context: dict) -> list[PlannedToolCall]:
+    planned_checks = []
+    for requirement in tender_and_company_context["requirements"]:
+        planned_check = _plan_check(tender_and_company_context, requirement)
+        if planned_check:
+            planned_checks.append(planned_check)
+    return planned_checks
 
 
-def _plan_check(case: dict, requirement: dict) -> PlannedCall | None:
+def _plan_check(tender_and_company_context: dict, requirement: dict) -> PlannedToolCall | None:
     """Pick the tool that can check one requirement. None means: we don't understand the sentence."""
     requirement_id = requirement["id"]
     text = requirement["text"]
 
     # "At least 2 completed projects in cloud."
-    projects = re.search(r"(\d+) completed projects? in (.+?)\.?$", text)
-    if projects:
-        arguments = {"requirement_id": requirement_id, "field": projects[2], "projects_needed": int(projects[1])}
-        return PlannedCall("check_projects", "I look for similar projects we finished.", arguments)
+    projects_match = re.search(r"(\d+) completed projects? in (.+?)\.?$", text)
+    if projects_match:
+        arguments = {
+            "requirement_id": requirement_id,
+            "field": projects_match[2],
+            "projects_needed": int(projects_match[1]),
+        }
+        return PlannedToolCall("check_projects", "I look for similar projects we finished.", arguments)
 
     # "3 AI Engineers must be available."
     people = _read_people(text)
     if "available" in text and people:
         arguments = {"requirement_id": requirement_id, "people": people}
-        return PlannedCall("check_team", "I check if enough people are free.", arguments)
+        return PlannedToolCall("check_team", "I check if enough people are free.", arguments)
 
     # "A valid ISO 27001 certificate."
-    certificates = [name for name in case["known_certificates"] if name.lower() in text.lower()]
+    certificates = [name for name in tender_and_company_context["known_certificates"] if name.lower() in text.lower()]
     if certificates:
         arguments = {"requirement_id": requirement_id, "certificates": certificates}
-        return PlannedCall("check_certificates", "I check our certificates.", arguments)
+        return PlannedToolCall("check_certificates", "I check our certificates.", arguments)
     return None
 
 
-def _plan_partner_search(requirement_id: str, failed_entry: dict) -> PlannedCall:
-    certificates = failed_entry["result"].get("certificates", [])
-    missing_certificates = [row["certificate"] for row in certificates if not row["valid"]]
+def _plan_partner_search(requirement_id: str, failed_check: dict) -> PlannedToolCall:
+    certificates = failed_check["result"].get("certificates", [])
+    missing_certificates = [
+        certificate_check["certificate"] for certificate_check in certificates if not certificate_check["valid"]
+    ]
     arguments = {
         "requirement_id": requirement_id,
         "certificates": missing_certificates,
-        "people": failed_entry["args"].get("people", []),
+        "people": failed_check["arguments"].get("people", []),
     }
-    return PlannedCall("find_partner", f"We don't meet {requirement_id}. I look for a partner.", arguments)
+    return PlannedToolCall("find_partner", f"We don't meet {requirement_id}. I look for a partner.", arguments)
 
 
-def _plan_money_step(log: list[dict], budget: dict, partner_id: str) -> PlannedCall | None:
+def _plan_money_call(
+    finished_tool_calls: list[dict], calculation_input: dict, partner_id: str
+) -> PlannedToolCall | None:
     """First the profit, then other ways to deliver if the profit is too low, then the chance to win."""
-    calculations = _entries(log, "calculate_profit")
+    calculations = _find_calls_of_tool(finished_tool_calls, "calculate_profit")
     if not calculations:
-        return PlannedCall("calculate_profit", "Now I check if this work makes enough profit.", budget)
+        return PlannedToolCall("calculate_profit", "Now I check if this work makes enough profit.", calculation_input)
 
-    profit_is_good = calculations[0]["result"]["good_enough"]
-    if not profit_is_good and not _entries(log, "compare_ways_to_deliver"):
-        return PlannedCall("compare_ways_to_deliver", "The profit is too low. I try other ways to do the work.", budget)
+    profit_is_good_enough = calculations[0]["result"]["good_enough"]
+    if not profit_is_good_enough and not _find_calls_of_tool(finished_tool_calls, "compare_ways_to_deliver"):
+        return PlannedToolCall(
+            "compare_ways_to_deliver", "The profit is too low. I try other ways to do the work.", calculation_input
+        )
 
-    if not _entries(log, "predict_win_chance"):
+    if not _find_calls_of_tool(finished_tool_calls, "predict_win_chance"):
         arguments = {
-            "contract_value": budget["contract_value"],
-            "margin_pct": _best_calculation(log)["margin_pct"],
+            "contract_value": calculation_input["contract_value"],
+            "margin_pct": _choose_best_calculation(finished_tool_calls)["margin_pct"],
             "with_partner": bool(partner_id),
         }
-        return PlannedCall("predict_win_chance", "I ask the prediction model how likely we are to win.", arguments)
+        return PlannedToolCall("predict_win_chance", "I ask the prediction model how likely we are to win.", arguments)
     return None
 
 
@@ -184,103 +200,105 @@ def _read_people(text: str) -> list[dict]:
     return people
 
 
-def _read_budget(case: dict, partner_id: str) -> dict | None:
+def _read_calculation_input(tender_and_company_context: dict, partner_id: str) -> dict | None:
     """The arguments for calculate_profit, or None if the document does not say enough."""
-    terms = tender_details.find_contract_terms(case["document"])
-    if not terms["value"] or not terms["months"] or not terms["team"]:
+    contract_terms = tender_details.find_contract_terms(tender_and_company_context["document_text"])
+    if not contract_terms["value"] or not contract_terms["months"] or not contract_terms["team"]:
         return None
 
-    free_people = case["free_people"]
+    available_people_by_role = tender_and_company_context["available_people_by_role"]
     team = []
-    for need in _read_people(terms["team"]):
-        role = need["role"]
-        people = need["people"]
+    for needed_role in _read_people(contract_terms["team"]):
+        role = needed_role["role"]
+        people = needed_role["people"]
         if partner_id:  # the partner supplies the people that we don't have
-            people = min(people, free_people.get(role, 0))
+            people = min(people, available_people_by_role.get(role, 0))
         if people == 0:
             continue
-        if role not in free_people:
+        if role not in available_people_by_role:
             return None  # we have no such job, so we can't know its cost
-        team.append({"role": role, "people": people, "months": terms["months"]})
+        team.append({"role": role, "people": people, "months": contract_terms["months"]})
     return {
-        "contract_value": terms["value"],
+        "contract_value": contract_terms["value"],
         "team": team,
-        "other_costs": terms["other_costs"],
+        "other_costs": contract_terms["other_costs"],
         "partner_id": partner_id,
     }
 
 
-def _unclear_requirements(case: dict) -> list[str]:
+def _find_unclear_requirements(tender_and_company_context: dict) -> list[str]:
     """The ids of the requirements that these rules can't read."""
-    unclear = []
-    for requirement in case["requirements"]:
-        if not _plan_check(case, requirement):
-            unclear.append(requirement["id"])
-    return unclear
+    unclear_requirement_ids = []
+    for requirement in tender_and_company_context["requirements"]:
+        if not _plan_check(tender_and_company_context, requirement):
+            unclear_requirement_ids.append(requirement["id"])
+    return unclear_requirement_ids
 
 
-# ---- Reading the notebook -----------------------------------------------------------
+# ---- Reading the evidence -----------------------------------------------------------
 
 
-def _entries(log: list[dict], tool: str) -> list[dict]:
+def _find_calls_of_tool(finished_tool_calls: list[dict], tool_name: str) -> list[dict]:
     """The finished calls of one tool."""
-    return [entry for entry in log if entry["tool"] == tool]
+    return [tool_call for tool_call in finished_tool_calls if tool_call["tool_name"] == tool_name]
 
 
-def _failed_checks(log: list[dict]) -> dict[str, dict]:
-    """The checks that we did not pass, by requirement: {"M2": the log entry}"""
-    failed = {}
-    for entry in log:
-        if entry["result"].get("met") is False:
-            failed[entry["args"]["requirement_id"]] = entry
-    return failed
+def _find_failed_checks(finished_tool_calls: list[dict]) -> dict[str, dict]:
+    """The checks that we did not pass, by requirement: {"M2": the tool call}"""
+    failed_checks = {}
+    for tool_call in finished_tool_calls:
+        if tool_call["result"].get("met") is False:
+            failed_checks[tool_call["arguments"]["requirement_id"]] = tool_call
+    return failed_checks
 
 
-def _best_partner(log: list[dict], failed: dict) -> str:
+def _choose_partner(finished_tool_calls: list[dict], failed_checks: dict) -> str:
     """The first partner that may cover every gap, or "" if there is none."""
-    searches = _entries(log, "find_partner")
-    if not failed or not searches:
+    partner_searches = _find_calls_of_tool(finished_tool_calls, "find_partner")
+    if not failed_checks or not partner_searches:
         return ""
-    partners_for_each_gap = []
-    for entry in searches:
-        usable = {partner["partner_id"] for partner in entry["result"]["partners"] if partner["usable"]}
-        partners_for_each_gap.append(usable)
-    covers_everything = set.intersection(*partners_for_each_gap)
-    return min(covers_everything, default="")
+    usable_partners_per_search = []
+    for tool_call in partner_searches:
+        usable_partner_ids = {partner["partner_id"] for partner in tool_call["result"]["partners"] if partner["usable"]}
+        usable_partners_per_search.append(usable_partner_ids)
+    partners_that_cover_everything = set.intersection(*usable_partners_per_search)
+    return min(partners_that_cover_everything, default="")
 
 
-def _best_calculation(log: list[dict]) -> dict:
+def _choose_best_calculation(finished_tool_calls: list[dict]) -> dict:
     """The standard team if it earns enough. If not, the way with the best margin."""
-    standard = _entries(log, "calculate_profit")[0]["result"]
-    if standard["good_enough"]:
-        return standard
-    best = None
-    for entry in _entries(log, "compare_ways_to_deliver"):
-        for calculation in entry["result"]["ways"]:
-            if best is None or calculation["margin_pct"] > best["margin_pct"]:
-                best = calculation
-    return best or standard
+    standard_calculation = _find_calls_of_tool(finished_tool_calls, "calculate_profit")[0]["result"]
+    if standard_calculation["good_enough"]:
+        return standard_calculation
+    best_calculation = None
+    for tool_call in _find_calls_of_tool(finished_tool_calls, "compare_ways_to_deliver"):
+        for calculation in tool_call["result"]["ways"]:
+            if best_calculation is None or calculation["margin_pct"] > best_calculation["margin_pct"]:
+                best_calculation = calculation
+    return best_calculation or standard_calculation
 
 
 # ---- Writing the answer ----------------------------------------------------------------
 
 
-def _write_answer(case: dict, log: list[dict], failed: dict, partner_id: str) -> dict:
+def _write_answer(
+    tender_and_company_context: dict, finished_tool_calls: list[dict], failed_checks: dict, partner_id: str
+) -> dict:
     """The input of submit_answer (see answer.py)."""
-    if failed and not partner_id:
-        decision = _say_no(failed)
-    elif not _entries(log, "calculate_profit"):
-        decision = _ask_first(case)
+    if failed_checks and not partner_id:
+        decision_fields = _write_missing_requirement_answer(failed_checks)
+    elif not _find_calls_of_tool(finished_tool_calls, "calculate_profit"):
+        decision_fields = _write_questions_answer(tender_and_company_context)
     else:
-        decision = _judge_profit(case, log, partner_id)
+        decision_fields = _write_profit_answer(tender_and_company_context, finished_tool_calls, partner_id)
 
-    unclear = _unclear_requirements(case)
+    unclear_requirement_ids = _find_unclear_requirements(tender_and_company_context)
     requirements = []
-    for requirement in case["requirements"]:
+    for requirement in tender_and_company_context["requirements"]:
         requirement_id = requirement["id"]
-        if requirement_id in unclear:
+        if requirement_id in unclear_requirement_ids:
             status = "unclear"
-        elif requirement_id not in failed:
+        elif requirement_id not in failed_checks:
             status = "met"
         elif partner_id:
             status = "met_by_partner"
@@ -290,28 +308,31 @@ def _write_answer(case: dict, log: list[dict], failed: dict, partner_id: str) ->
 
     answer = {
         "requirements": requirements,
-        "quotes": [_choose_quote(log, decision["decision"])],
+        "quotes": [_choose_quote(finished_tool_calls, decision_fields["decision"])],
         "partner_id": partner_id,
         "cost_id": "",
         "questions": [],
     }
-    return answer | decision
+    return answer | decision_fields
 
 
-def _say_no(failed: dict) -> dict:
+def _write_missing_requirement_answer(failed_checks: dict) -> dict:
     return {
         "decision": "no_bid",
-        "summary": f"We don't meet {' and '.join(failed)}, and it is mandatory. No partner may cover it. The agency would exclude our offer.",
+        "summary": f"We don't meet {' and '.join(failed_checks)}, and it is mandatory. No partner may cover it. The agency would exclude our offer.",
         "risks": ["Weeks of work on an offer that would be excluded."],
         "next_steps": ["Use the time for another tender.", "Decide if this ability is worth building for later."],
     }
 
 
-def _ask_first(case: dict) -> dict:
-    questions = [f"Can you explain requirement {requirement_id}?" for requirement_id in _unclear_requirements(case)]
-    if not case["requirements"]:
+def _write_questions_answer(tender_and_company_context: dict) -> dict:
+    questions = [
+        f"Can you explain requirement {requirement_id}?"
+        for requirement_id in _find_unclear_requirements(tender_and_company_context)
+    ]
+    if not tender_and_company_context["requirements"]:
         questions.append("Which requirements are mandatory?")
-    if not _read_budget(case, partner_id=""):
+    if not _read_calculation_input(tender_and_company_context, partner_id=""):
         questions += ["What is the contract value?", "How long is the contract?", "Which team do you expect?"]
     return {
         "decision": "ask_first",
@@ -322,9 +343,9 @@ def _ask_first(case: dict) -> dict:
     }
 
 
-def _judge_profit(case: dict, log: list[dict], partner_id: str) -> dict:
-    calculation = _best_calculation(log)
-    margins = (
+def _write_profit_answer(tender_and_company_context: dict, finished_tool_calls: list[dict], partner_id: str) -> dict:
+    calculation = _choose_best_calculation(finished_tool_calls)
+    margin_sentence = (
         f"The expected margin is {calculation['margin_pct']}%, and our minimum is {calculation['minimum_margin_pct']}%."
     )
 
@@ -332,7 +353,7 @@ def _judge_profit(case: dict, log: list[dict], partner_id: str) -> dict:
         return {
             "decision": "bid_with_partner",
             "cost_id": calculation["cost_id"],
-            "summary": f"{case['partner_names'].get(partner_id, '')} covers what we lack. {margins}",
+            "summary": f"{tender_and_company_context['partner_names_by_id'].get(partner_id, '')} covers what we lack. {margin_sentence}",
             "risks": ["The agency must agree to the partner in writing."],
             "next_steps": ["Agree terms with the partner.", "Reserve the team.", "Prepare the offer."],
         }
@@ -340,40 +361,40 @@ def _judge_profit(case: dict, log: list[dict], partner_id: str) -> dict:
         return {
             "decision": "bid",
             "cost_id": calculation["cost_id"],
-            "summary": f"We meet every requirement. {margins}",
+            "summary": f"We meet every requirement. {margin_sentence}",
             "risks": ["The costs are estimates."],
             "next_steps": ["Reserve the team.", "Prepare the offer."],
         }
     if is_small_price_rise(calculation):
-        price = calculation["lowest_good_price"]
+        lowest_price = calculation["lowest_good_price"]
         return {
             "decision": "raise_price",
             "cost_id": calculation["cost_id"],
-            "summary": f"We have the skills, but the profit is too low. {margins} The price must be at least SAR {price:,}.",
+            "summary": f"We have the skills, but the profit is too low. {margin_sentence} The price must be at least SAR {lowest_price:,}.",
             "risks": ["A higher price may lose the tender."],
             "next_steps": ["Review the price with sales.", "Prepare the offer with the new price."],
         }
     return {
         "decision": "no_bid",
         "cost_id": calculation["cost_id"],
-        "summary": f"No way of doing this work makes enough profit. {margins}",
+        "summary": f"No way of doing this work makes enough profit. {margin_sentence}",
         "risks": ["We would lose money."],
         "next_steps": ["Use the time for another tender."],
     }
 
 
-def _choose_quote(log: list[dict], decision: str) -> dict:
+def _choose_quote(finished_tool_calls: list[dict], decision: str) -> dict:
     """Copy the text of a rule that fits the decision. We copy real words and never write them."""
     if decision == "bid_with_partner":
         rule_id = settings().partner_rule
         return {"rule_id": rule_id, "quote": rulebook.load_rules()[rule_id]["text"]}
 
-    word_for_decision = {"no_bid": "excluded", "ask_first": "questions"}
-    wanted_word = word_for_decision.get(decision, "Commercial Registration")
+    search_word_by_decision = {"no_bid": "excluded", "ask_first": "questions"}
+    search_word = search_word_by_decision.get(decision, "Commercial Registration")
     found_rules = []
-    for entry in _entries(log, "search_rules"):
-        found_rules += entry["result"]["rules"]
+    for tool_call in _find_calls_of_tool(finished_tool_calls, "search_rules"):
+        found_rules += tool_call["result"]["rules"]
     for rule in found_rules:
-        if wanted_word in rule["text"]:
+        if search_word in rule["text"]:
             return {"rule_id": rule["rule_id"], "quote": rule["text"]}
     return {"rule_id": found_rules[0]["rule_id"], "quote": found_rules[0]["text"]}

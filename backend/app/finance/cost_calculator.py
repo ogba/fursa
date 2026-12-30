@@ -19,7 +19,7 @@ The percentages are the "money rules" on the company page. They live in the data
 
 from ..database import company_store, tender_store
 from ..documents import tender_details
-from ..tracing import steps
+from ..tracing import trace_steps
 
 
 def calculate_cost(
@@ -47,7 +47,7 @@ def calculate_cost(
 
     # Step 2: The costs that do not depend on the price
     money_rules = company["finance"]
-    team_cost = _team_cost(team) * delivery_option["labour_factor"]
+    team_cost = _calculate_team_cost(team) * delivery_option["labour_factor"]
     overhead = team_cost * money_rules["overhead_pct"] / 100
     reserve = (team_cost + other_costs) * money_rules["contingency_pct"] / 100
     fixed_costs = team_cost + other_costs + overhead + reserve
@@ -57,9 +57,9 @@ def calculate_cost(
     guarantee_share = money_rules["guarantee_pct"] / 100
 
     # Step 4: If the tender gives no budget, choose the price that leaves the margin we aim for
-    is_our_price = contract_value == 0
-    if is_our_price:
-        contract_value = _price_for_margin(
+    price_is_our_estimate = contract_value == 0
+    if price_is_our_estimate:
+        contract_value = _calculate_price_for_margin(
             money_rules["target_margin_pct"], fixed_costs, partner_share, guarantee_share
         )
 
@@ -67,14 +67,16 @@ def calculate_cost(
     total_cost = fixed_costs + contract_value * (partner_share + guarantee_share)
     profit = contract_value - total_cost
     margin_pct = profit / contract_value * 100
-    lowest_good_price = _price_for_margin(money_rules["min_margin_pct"], fixed_costs, partner_share, guarantee_share)
+    lowest_good_price = _calculate_price_for_margin(
+        money_rules["min_margin_pct"], fixed_costs, partner_share, guarantee_share
+    )
 
     calculation = {
         "delivery_option": delivery_option["id"],
         "delivery_name": delivery_option["name"],
         "partner_id": partner_id,
         "team": team,
-        "our_price": is_our_price,
+        "our_price": price_is_our_estimate,
         "contract_value": round(contract_value),
         "team_cost": round(team_cost),
         "other_costs": round(other_costs),
@@ -90,35 +92,39 @@ def calculate_cost(
         "good_enough": round(margin_pct, 6) >= money_rules["min_margin_pct"],
         "lowest_good_price": round(lowest_good_price),
     }
-    steps.record_calculation(
-        calculation, _list_assumptions(calculation, other_costs, partner, delivery_option, money_rules)
+    trace_steps.record_calculation(
+        calculation, _collect_calculation_inputs(calculation, other_costs, partner, delivery_option, money_rules)
     )
     return calculation
 
 
-def _price_for_margin(margin_pct: float, fixed_costs: float, partner_share: float, guarantee_share: float) -> float:
+def _calculate_price_for_margin(
+    margin_pct: float, fixed_costs: float, partner_share: float, guarantee_share: float
+) -> float:
     """The price that leaves this margin after every cost.
 
     The partner, the guarantee and our margin all take a part of the price. The rest must pay the fixed costs.
 
-    >>> _price_for_margin(margin_pct=20, fixed_costs=80, partner_share=0, guarantee_share=0)
+    >>> _calculate_price_for_margin(margin_pct=20, fixed_costs=80, partner_share=0, guarantee_share=0)
     100.0
     """
     return fixed_costs / (1 - partner_share - guarantee_share - margin_pct / 100)
 
 
-def _team_cost(team: list[dict]) -> float:
+def _calculate_team_cost(team: list[dict]) -> float:
     if not team:
         raise ValueError("Name the people who do the work.")
-    total = 0.0
-    for member in team:
-        total += _average_monthly_cost(member["role"]) * member["people"] * member["months"]
-    return total
+    total_team_cost = 0.0
+    for team_member in team:
+        total_team_cost += (
+            _calculate_average_monthly_cost(team_member["role"]) * team_member["people"] * team_member["months"]
+        )
+    return total_team_cost
 
 
-def _average_monthly_cost(role: str) -> float:
+def _calculate_average_monthly_cost(role: str) -> float:
     """The average monthly cost of this job in our company."""
-    monthly_costs = [person["monthly_cost"] for person in company_store.employees_with_role(role)]
+    monthly_costs = [employee["monthly_cost"] for employee in company_store.find_employees_with_role(role)]
     if not monthly_costs:
         raise ValueError(
             f"We have no {role} to take a cost from. If a partner supplies them, leave them out of the team."
@@ -136,22 +142,22 @@ def _check_contract_value(tender_id: str, contract_value: float) -> None:
 
     if contract_value > 0 and not value_in_document:
         # The document has no clear "Contract value" line. Then the number must at least be somewhere in the text
-        ways_to_write_it = (f"{contract_value:,.0f}", f"{contract_value:.0f}", f"{contract_value / 1e6:g} million")
-        is_in_document = any(written in document for written in ways_to_write_it)
+        possible_spellings = (f"{contract_value:,.0f}", f"{contract_value:.0f}", f"{contract_value / 1e6:g} million")
+        is_in_document = any(spelling in document for spelling in possible_spellings)
         if not is_in_document:
             raise ValueError("This contract value is not in the document. Use 0, and I work out our price.")
 
 
-def _list_assumptions(
+def _collect_calculation_inputs(
     calculation: dict, other_costs: float, partner: dict | None, delivery_option: dict, money_rules: dict
 ) -> dict:
     """Everything that went into the calculation, so a person can check it in Langfuse."""
     team_with_costs = []
-    for member in calculation["team"]:
-        average = round(_average_monthly_cost(member["role"]))
-        team_with_costs.append(member | {"average_monthly_cost": average})
+    for team_member in calculation["team"]:
+        average_monthly_cost = round(_calculate_average_monthly_cost(team_member["role"]))
+        team_with_costs.append(team_member | {"average_monthly_cost": average_monthly_cost})
 
-    assumptions = {
+    calculation_inputs = {
         "team": team_with_costs,
         "way_to_deliver": delivery_option,
         "price": "worked out from our target margin" if calculation["our_price"] else "given in the document",
@@ -159,7 +165,7 @@ def _list_assumptions(
         "other_costs": other_costs,
         "partner_share_pct": partner["share_pct"] if partner else 0,
     }
-    for name, value in money_rules.items():
-        if name.endswith("_pct"):
-            assumptions[name] = value
-    return assumptions
+    for rule_name, rule_value in money_rules.items():
+        if rule_name.endswith("_pct"):
+            calculation_inputs[rule_name] = rule_value
+    return calculation_inputs
