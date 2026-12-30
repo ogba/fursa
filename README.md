@@ -23,7 +23,11 @@ Open http://localhost:8080. To use OpenAI, put your key in `.env` as `OPENAI_API
 | `make test` | Run all tests |
 | `make stop` | Stop, and keep the data |
 
-Without a key the app still works, using simple written rules in place of the AI model. The screen always says which one made a recommendation.
+Without a key the app still works, using simple written rules in place of the AI model. The *Activity and evidence* tab says which one made a recommendation.
+
+The screens are in English and Arabic. New here? Read the [user guide](docs/ux/USER_GUIDE.md), or press *Guided demo* in the app.
+
+![The answer for one tender](docs/ux/pictures/summary.png)
 
 ## How it works
 
@@ -53,7 +57,7 @@ flowchart LR
 | Law search | Qdrant, meaning and exact words together | [rag.py](backend/app/rag.py) |
 | Prediction model | pandas and scikit-learn | [ml.py](backend/app/ml.py) |
 | API and live updates | FastAPI, server-sent events | [main.py](backend/app/main.py) |
-| Screens | React and TypeScript | [frontend/src](frontend/src) |
+| Screens | React and TypeScript | [frontend/src](frontend/src), [design notes](docs/ux/DESIGN.md) |
 
 ## Settings
 
@@ -71,11 +75,11 @@ Sources: [etimad-tender-titles](https://huggingface.co/datasets/chaliasif/etimad
 
 ## Two choices worth explaining
 
-**Two laws at once.** A new procurement law starts on 2 January 2027. Tenders published before that stay under the 2019 law. One subcontractor may take 30% of the work under the old rules and 50% under the new ones, so using the wrong law gives the wrong answer. The app picks the law from the publish date.
+**Two laws at once.** A new procurement law starts on 2 January 2027. Tenders published before that stay under the 2019 law. Under the old rules one subcontractor may take 30% of the work. Under the new rules all of them together may take 50%. So using the wrong law gives the wrong answer. The app picks the law from the publish date.
 
 **What the prediction model predicts.** It predicts the real sector of a tender from its title. Agencies often choose the wrong one: firewall licences filed under "Equipment", for example. It does not predict who will win. Public data has no bidders or prices, so that number would be made up.
 
-On 1,053 tenders it never saw, it is right 68% of the time across 19 sectors. Always guessing the most common sector gives 20%. The monitoring page shows the same score for each later week.
+On 1,053 tenders it never saw, it is right 68% of the time across 19 sectors. Always guessing the most common sector gives 20%. The *System monitoring* page shows the same score for each later week.
 
 ## Limits
 
