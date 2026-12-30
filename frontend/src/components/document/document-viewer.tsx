@@ -1,11 +1,15 @@
 /** Shows the tender's real file. PDF pages are drawn here, so it works the same in every browser and on a phone. */
-import { ChevronDown, ChevronUp, Download, ExternalLink, FileText, Minus, Plus } from "lucide-react";
+import { ChevronDown, ChevronUp, Download, ExternalLink, Minus, Plus, type LucideIcon } from "lucide-react";
 import * as pdfjs from "pdfjs-dist";
 import worker from "pdfjs-dist/build/pdf.worker.min.mjs?url";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Tender } from "../lib/api";
-import { t } from "../lib/i18n";
-import { Loading, Problem } from "./ui";
+import { ErrorMessage } from "@/components/shared/feedback";
+import { Button } from "@/components/ui/button";
+import { Spinner } from "@/components/ui/spinner";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import type { Tender } from "@/lib/api";
+import { t } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 
 pdfjs.GlobalWorkerOptions.workerSrc = worker;
 type Pdf = pdfjs.PDFDocumentProxy;
@@ -74,7 +78,13 @@ function Page({
       stop();
     };
   }, [near, pdf, number, scale, mark, words]);
-  return <div ref={box} className="page" style={{ inlineSize: size.width * scale, blockSize: size.height * scale }} />;
+  return (
+    <div
+      ref={box}
+      className="pdf-page relative bg-white shadow-sm ring-1 ring-black/8"
+      style={{ inlineSize: size.width * scale, blockSize: size.height * scale }}
+    />
+  );
 }
 
 /** Mark one passage. We compare without spaces, because a PDF breaks lines anywhere. */
@@ -100,7 +110,7 @@ function highlight(parts: HTMLElement[], mark: string) {
   first?.scrollIntoView({ block: "center" });
 }
 
-export default function Viewer({ tender, page = 1, mark }: { tender: Tender; page?: number; mark?: string }) {
+export default function DocumentViewer({ tender, page = 1, mark }: { tender: Tender; page?: number; mark?: string }) {
   const { name, size, pdf: isPdf, pages } = tender.file,
     url = `/api/tenders/${tender.id}/file`;
   const [pdf, setPdf] = useState<Pdf | null>(null);
@@ -147,93 +157,85 @@ export default function Viewer({ tender, page = 1, mark }: { tender: Tender; pag
     const all = [...desk.current!.querySelectorAll<HTMLElement>("[data-page]")];
     setNow(Number(all.findLast((p) => p.offsetTop <= middle)?.dataset.page ?? 1));
   };
-  const tool = (text: string, Icon: typeof Plus, press: () => void, off = false) => (
-    <button className="tool" aria-label={text} title={text} disabled={off} onClick={press}>
-      <Icon size={18} aria-hidden />
-    </button>
-  );
 
   return (
-    <section className="viewer" aria-label={t("The tender document")}>
-      <header>
-        <FileText size={20} aria-hidden />
-        <div className="filename">
-          <b>
-            <bdi>{name}</bdi>
-          </b>
-          <small>
-            {isPdf ? `PDF · ${t("Pages: {n}", { n: pages })} · ` : ""}
+    <section
+      data-testid="document-viewer"
+      className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border bg-background"
+      aria-label={t("The tender document")}
+    >
+      <header className="flex h-12 shrink-0 items-center gap-1 border-b ps-4 pe-2">
+        <p className="min-w-0 flex-1 truncate text-sm font-medium">
+          <bdi>{name}</bdi>
+          <span className="ms-2 font-normal text-muted-foreground max-sm:hidden">
             {Math.max(1, Math.round(size / 1024))} KB
-          </small>
-        </div>
+          </span>
+        </p>
         {isPdf && (
           <>
-            <span className="group">
-              {tool(t("Previous page"), ChevronUp, () => go(now - 1), now <= 1)}
-              <span className="count" dir="ltr">
-                {now} / {pages}
-              </span>
-              {tool(t("Next page"), ChevronDown, () => go(now + 1), now >= pages)}
+            <ToolButton name={t("Previous page")} Icon={ChevronUp} onClick={() => go(now - 1)} disabled={now <= 1} />
+            <span data-testid="page-count" className="text-xs text-muted-foreground tabular-nums" dir="ltr">
+              {now} / {pages}
             </span>
-            <span className="group">
-              {tool(t("Smaller"), Minus, () => setZoom(zoom / 1.2), zoom < 0.6)}
-              <span className="count" dir="ltr">
+            <ToolButton name={t("Next page")} Icon={ChevronDown} onClick={() => go(now + 1)} disabled={now >= pages} />
+            <span className="mx-1 h-4 w-px bg-border max-sm:hidden" />
+            <span className="flex items-center gap-1 max-sm:hidden">
+              <ToolButton name={t("Smaller")} Icon={Minus} onClick={() => setZoom(zoom / 1.2)} disabled={zoom < 0.6} />
+              <span data-testid="zoom" className="w-9 text-center text-xs text-muted-foreground tabular-nums" dir="ltr">
                 {Math.round(scale * 100)}%
               </span>
-              {tool(t("Bigger"), Plus, () => setZoom(zoom * 1.2), zoom > 2)}
+              <ToolButton name={t("Bigger")} Icon={Plus} onClick={() => setZoom(zoom * 1.2)} disabled={zoom > 2} />
             </span>
+            <span className="mx-1 h-4 w-px bg-border" />
           </>
         )}
-        <span className="group end">
-          <a
-            className="tool"
-            href={url}
-            target="_blank"
-            rel="noreferrer"
-            aria-label={t("Open in a new tab")}
-            title={t("Open in a new tab")}
-          >
-            <ExternalLink size={18} aria-hidden />
-          </a>
-          <a
-            className="tool"
-            href={`${url}?download=true`}
-            download
-            aria-label={t("Download the file")}
-            title={t("Download the file")}
-          >
-            <Download size={18} aria-hidden />
-          </a>
-        </span>
+        <ToolLink name={t("Open in a new tab")} Icon={ExternalLink} href={url} target="_blank" rel="noreferrer" />
+        <ToolLink name={t("Download the file")} Icon={Download} href={`${url}?download=true`} download />
       </header>
-      <div className="body">
+      <div className="flex min-h-0 flex-1">
         {pdf && pages > 1 && (
-          <nav className="rail" aria-label={t("Pages")}>
+          <nav
+            className="hidden w-28 shrink-0 flex-col items-center gap-3 overflow-y-auto border-e py-4 xl:flex"
+            aria-label={t("Pages")}
+          >
             {Array.from({ length: pages }, (_, i) => (
               <button
                 key={i}
                 aria-current={now === i + 1 ? "page" : undefined}
                 aria-label={t("Page {n}", { n: i + 1 })}
                 onClick={() => go(i + 1)}
+                className={cn(
+                  "grid shrink-0 justify-items-center gap-1.5 rounded-md p-1.5 text-xs text-muted-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                  now === i + 1 && "bg-accent text-foreground",
+                )}
               >
-                <Page pdf={pdf} number={i + 1} size={sheet} scale={78 / sheet.width} words={false} />
-                <span>{i + 1}</span>
+                <Page pdf={pdf} number={i + 1} size={sheet} scale={66 / sheet.width} words={false} />
+                {i + 1}
               </button>
             ))}
           </nav>
         )}
-        <div className="desk" ref={desk} tabIndex={0} onScroll={follow} dir="ltr">
-          {error && <Problem text={error} />}
-          {isPdf && !pdf && !error && <Loading />}
+        <div
+          className="relative min-w-0 flex-1 overflow-auto bg-muted/60 p-3 outline-none focus-visible:inset-ring-2 focus-visible:inset-ring-ring sm:p-5"
+          ref={desk}
+          tabIndex={0}
+          onScroll={follow}
+          dir="ltr"
+        >
+          <ErrorMessage text={error} />
+          {isPdf && !pdf && !error && <Spinner className="mx-auto mt-16 size-5 text-muted-foreground" />}
           {!isPdf && (
-            <pre className="page plainpage" lang="en">
+            <pre
+              className="mx-auto max-w-2xl bg-white p-8 font-sans text-sm leading-relaxed whitespace-pre-wrap text-neutral-900 shadow-sm ring-1 ring-black/8 sm:p-12"
+              lang="en"
+            >
               {tender.document}
             </pre>
           )}
           {pdf &&
             room > 0 &&
             Array.from({ length: pages }, (_, i) => (
-              <div key={i} data-page={i + 1} className="sheet">
+              <div key={i} data-page={i + 1} className="mx-auto mb-4 w-max last:mb-0">
                 <Page pdf={pdf} number={i + 1} size={sheet} scale={scale} mark={page === i + 1 ? mark : undefined} />
               </div>
             ))}
@@ -242,3 +244,29 @@ export default function Viewer({ tender, page = 1, mark }: { tender: Tender; pag
     </section>
   );
 }
+
+type ToolButtonProps = { name: string; Icon: LucideIcon; onClick: () => void; disabled: boolean };
+
+const ToolButton = ({ name, Icon, onClick, disabled }: ToolButtonProps) => (
+  <Tooltip>
+    <TooltipTrigger asChild>
+      <Button variant="ghost" size="icon-sm" aria-label={name} onClick={onClick} disabled={disabled}>
+        <Icon aria-hidden />
+      </Button>
+    </TooltipTrigger>
+    <TooltipContent>{name}</TooltipContent>
+  </Tooltip>
+);
+
+const ToolLink = ({ name, Icon, ...link }: { name: string; Icon: LucideIcon } & React.ComponentProps<"a">) => (
+  <Tooltip>
+    <TooltipTrigger asChild>
+      <Button variant="ghost" size="icon-sm" aria-label={name} asChild>
+        <a {...link}>
+          <Icon aria-hidden />
+        </a>
+      </Button>
+    </TooltipTrigger>
+    <TooltipContent>{name}</TooltipContent>
+  </Tooltip>
+);
