@@ -9,12 +9,6 @@ The status of an evaluation:
        |          |
        |          +-> running again ("look again")
        +-> stopped -> running again ("Continue")
-
-How the functions work together:
-
-    api/runs.py -> start_evaluation()        \
-                -> continue_evaluation()      > _start_agent() -> _run_agent_and_save_outcome() -> _run_graph()
-                -> apply_manager_decision()  /     (thread)          (saves the result)            (graph.py)
 """
 
 import logging

@@ -3,9 +3,6 @@
 LangGraph gives this state to every step, and saves it in PostgreSQL after every step.
 A step does not change the state itself. It returns the fields that are new.
 
-    evaluation_manager.py   creates the first state with create_initial_state()
-    graph.py                reads the state in every step, and updates it
-
 LangGraph saves each field under its name. If you rename a field, evaluations that are already saved
 need the same change: see checkpoint_migration.py.
 """

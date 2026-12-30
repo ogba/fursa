@@ -3,11 +3,6 @@
 An AI model can write a confident paragraph that its own evidence does not support. So plain code
 compares the answer with the evidence (what the tools really found). If something is wrong, the
 answer goes back to the agent with a list of problems. Nothing reaches a person until every check passes.
-
-    input:   the requirements of the tender, the evidence, the answer
-    output:  a list of problems in plain English. An empty list means: the answer is good
-
-validate_answer() in graph.py uses this file.
 """
 
 from pydantic import ValidationError

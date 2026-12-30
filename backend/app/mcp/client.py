@@ -5,8 +5,6 @@
 
 The MCP library is async, and our agent runs in a normal thread. So each function here has an
 async part that talks to the server, and _wait_for_server() waits for it.
-
-graph.py calls the tools, and tool_definitions.py shows the list of tools to the AI model.
 """
 
 import asyncio
@@ -67,7 +65,7 @@ def call_tool(tool_name: str, arguments: dict, tender_id: str) -> dict:
     A wrong input raises a ToolCallError, and a server that is off raises McpServerDown.
     """
     # Step 1: Add the tender, if this tool needs one
-    if _tool_needs_tender_id(tool_name):
+    if TENDER_ID_INPUT in _find_tool(tool_name)["input"]["properties"]:
         arguments = arguments | {TENDER_ID_INPUT: tender_id}
 
     mcp_request = {"method": "tools/call", "params": {"name": tool_name, "arguments": arguments}}
@@ -85,8 +83,11 @@ def call_tool(tool_name: str, arguments: dict, tender_id: str) -> dict:
         answer_text = "\n".join(text_parts)
 
         if server_answer.is_error:
-            trace_step.update(output={"isError": True, "content": answer_text})
-            trace_step.update(level="WARNING", status_message=privacy.clean_text(answer_text))
+            trace_step.update(
+                output={"isError": True, "content": answer_text},
+                level="WARNING",
+                status_message=privacy.clean_text(answer_text),
+            )
         else:
             result = json.loads(answer_text)
             trace_step.update(output={"isError": False, "content": result})
@@ -103,12 +104,12 @@ async def _send_tool_call(tool_name: str, arguments: dict):
         return await client.call_tool(tool_name, arguments)
 
 
-def _tool_needs_tender_id(tool_name: str) -> bool:
-    """search_rules, for example, works without a tender."""
+def _find_tool(tool_name: str) -> dict:
+    """The description of one tool. If there is none, the agent reads the error and tries again."""
     for tool in list_tools():
         if tool["name"] == tool_name:
-            return TENDER_ID_INPUT in tool["input"]["properties"]
-    return False
+            return tool
+    raise ToolCallError(f"There is no tool called {tool_name}.")
 
 
 # ---- Wait for the async part --------------------------------------------------------------

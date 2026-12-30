@@ -17,10 +17,7 @@ Every function gets the state and returns a Command. A Command says two things:
     update   the fields of the state that are new
     goto     the name of the next step
 
-LangGraph saves the state in PostgreSQL after every step. If the server stops, the evaluation continues
-from the last finished step.
-
-evaluation_manager.py starts this graph. It reads final_recommendation from the state when the graph waits.
+LangGraph saves the state after every step, so a stopped evaluation can go on from there.
 """
 
 import atexit
@@ -155,7 +152,8 @@ def _run_tool_call(state: AgentState, tool_call: dict, updated_evidence: dict) -
     # Step 3: Call the tool through MCP, and save the result as evidence
     with trace_steps.open_tool_call(evaluation_id, tool_call_id, tool_name, reason, arguments) as trace_step:
         try:
-            _refuse_unknown_tool(tool_name)
+            if tool_name == SUBMIT_ANSWER_TOOL:
+                raise mcp_client.ToolCallError("Hand in the answer on its own, after you have read the other results.")
             tender_id = state["tender_and_company_context"]["tender_id"]
             tool_result = mcp_client.call_tool(tool_name, arguments, tender_id)
             tool_result = record_tool_result(updated_evidence, tool_name, arguments, tool_result)
@@ -190,15 +188,6 @@ def _read_tool_arguments(tool_call: dict) -> dict:
         return {}  # the tool will say which input is missing
 
 
-def _refuse_unknown_tool(tool_name: str) -> None:
-    """Raise an error if this is not a tool of the MCP server. The model reads the message and tries again."""
-    if tool_name == SUBMIT_ANSWER_TOOL:
-        raise mcp_client.ToolCallError("Hand in the answer on its own, after you have read the other results.")
-    known_tool_names = [tool["name"] for tool in mcp_client.list_tools()]
-    if tool_name not in known_tool_names:
-        raise mcp_client.ToolCallError(f"There is no tool called {tool_name}.")
-
-
 # ---- Step "check" --------------------------------------------------------------------
 
 
@@ -214,22 +203,17 @@ def validate_answer(state: AgentState) -> Command[Literal["think", "you_decide"]
     # Step 2: Check it
     tender = tender_store.get_tender(state["tender_and_company_context"]["tender_id"])
     requirements = tender_store.get_requirements(tender)
-    problems = _find_problems(state, requirements, submitted_answer)
+    try:
+        answer = FinalAnswer.model_validate(submitted_answer)  # first the shape: are all fields there?
+        problems = guardrails.find_answer_problems(requirements, state["tool_evidence"], answer)  # then the content
+    except ValidationError as error:
+        problems = guardrails.describe_format_problems(error)
     trace_steps.record_guardrails(state, requirements, submitted_answer, problems)
 
     # Step 3: Send it back, or accept it
     if problems:
         return _reject_answer(state, submit_tool_call, problems)
-    return _accept_answer(state, submit_tool_call, requirements, FinalAnswer.model_validate(submitted_answer))
-
-
-def _find_problems(state: AgentState, requirements: list[dict], submitted_answer: dict) -> list[str]:
-    """Everything that is wrong with the answer. An empty list means: the answer is good."""
-    try:
-        answer = FinalAnswer.model_validate(submitted_answer)  # first the shape: are all fields there?
-    except ValidationError as error:
-        return guardrails.describe_format_problems(error)
-    return guardrails.find_answer_problems(requirements, state["tool_evidence"], answer)  # then the content
+    return _accept_answer(state, submit_tool_call, requirements, answer)
 
 
 def _reject_answer(state: AgentState, submit_tool_call: dict, problems: list[str]) -> Command:

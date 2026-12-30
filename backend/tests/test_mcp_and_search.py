@@ -55,6 +55,7 @@ def test_a_call_goes_through_mcp():
             },
             "no Astronaut",
         ),
+        ("send_email", {}, "There is no tool called send_email"),
     ],
 )
 def test_a_wrong_call_gets_a_clear_sentence(name, arguments, expected_message):

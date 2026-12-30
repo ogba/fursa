@@ -6,8 +6,6 @@ The rules look at what the tools found so far and pick the next step:
     2. search the rules            5. calculate the profit and the chance to win
     3. check each requirement      6. hand in the answer
 
-get_next_action() in graph.py uses choose_tool_calls(), the main function of this file.
-
 The rules only understand simple sentences, like the ones in our mock documents.
 A requirement they can't read becomes "unclear". They never guess.
 
@@ -63,7 +61,7 @@ def choose_tool_calls(tender_and_company_context: dict, tool_evidence: dict, inv
         for requirement_id, failed_check in failed_checks.items():
             partner_searches.append(_plan_partner_search(requirement_id, failed_check))
         return partner_searches
-    partner_id = _choose_partner(finished_tool_calls, failed_checks)
+    partner_id = _choose_partner(tool_evidence["requirements_covered_by_partner"], failed_checks)
     everything_is_covered = not failed_checks or bool(partner_id)
 
     # Step 5: Calculate the money, if the document says enough
@@ -265,31 +263,18 @@ def _find_failed_checks(finished_tool_calls: list[dict]) -> dict[str, dict]:
     return failed_checks
 
 
-def _choose_partner(finished_tool_calls: list[dict], failed_checks: dict) -> str:
+def _choose_partner(requirements_covered_by_partner: dict, failed_checks: dict) -> str:
     """The first partner that may cover every gap, or "" if there is none."""
-    partner_searches = _find_calls_of_tool(finished_tool_calls, "find_partner")
-    if not failed_checks or not partner_searches:
+    if not failed_checks:
         return ""
-
-    # There is one search for each gap. A partner must be usable in all of them
-    partners_that_cover_everything = _list_usable_partners(partner_searches[0])
-    for partner_search in partner_searches[1:]:
-        usable_partners = _list_usable_partners(partner_search)
-        still_possible = [partner_id for partner_id in partners_that_cover_everything if partner_id in usable_partners]
-        partners_that_cover_everything = still_possible
-
-    if not partners_that_cover_everything:
-        return ""
-    return min(partners_that_cover_everything)  # R1 before R2, so the choice is always the same
-
-
-def _list_usable_partners(partner_search: dict) -> list[str]:
-    """The ids of the partners that one finished find_partner call allows."""
-    usable_partner_ids = []
-    for partner in partner_search["result"]["partners"]:
-        if partner["usable"]:
-            usable_partner_ids.append(partner["partner_id"])
-    return usable_partner_ids
+    for partner_id in sorted(requirements_covered_by_partner):  # R1 before R2, so the choice is always the same
+        covers_everything = True
+        for requirement_id in failed_checks:
+            if requirement_id not in requirements_covered_by_partner[partner_id]:
+                covers_everything = False
+        if covers_everything:
+            return partner_id
+    return ""
 
 
 def _choose_best_calculation(finished_tool_calls: list[dict]) -> dict:

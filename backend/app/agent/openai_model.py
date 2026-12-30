@@ -1,8 +1,5 @@
 """Ask the AI model for the next step, with the OpenAI Responses API.
 
-    input:   the conversation so far
-    output:  the tool calls that the model chooses, and how many tokens it used
-
 The model never runs a tool. It only answers "call check_team with these inputs". Our graph then
 calls the tool through MCP, adds the result to the conversation, and asks the model again.
 get_next_action() in graph.py uses this file.

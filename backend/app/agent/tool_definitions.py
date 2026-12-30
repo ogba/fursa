@@ -5,14 +5,6 @@ OpenAI has a few extra rules for the schema. And we change two things ourselves:
 
     - we remove tender_id, so the model can't choose another tender. The app fills it in
     - we add "why", so the model explains each step to the person who is watching
-
-Example of one definition:
-
-    {"type": "function", "name": "check_team", "description": "Check if enough of our people...",
-     "parameters": {"type": "object", "properties": {"why": ..., "requirement_id": ..., "people": ...}},
-     "strict": True}
-
-openai_model.py sends these definitions with every request.
 """
 
 from functools import cache

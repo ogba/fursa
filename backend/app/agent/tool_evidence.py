@@ -41,13 +41,15 @@ def record_tool_result(tool_evidence: dict, tool_name: str, arguments: dict, res
         if not result["met"]:
             failure_reason = _describe_failure(tool_name, result)
         requirement_check = {"tool_name": tool_name, "passed": result["met"], "failure_reason": failure_reason}
-        _add_to_list(tool_evidence["requirement_checks"], requirement_id, requirement_check)
+        # setdefault creates the empty list the first time
+        tool_evidence["requirement_checks"].setdefault(requirement_id, []).append(requirement_check)
 
     elif tool_name == "find_partner":
         tool_evidence["found_rule_ids"].append(result["rule_id"])
         for partner in result["partners"]:
             if partner["usable"]:
-                _add_to_list(tool_evidence["requirements_covered_by_partner"], partner["partner_id"], requirement_id)
+                covered_requirements = tool_evidence["requirements_covered_by_partner"]
+                covered_requirements.setdefault(partner["partner_id"], []).append(requirement_id)
 
     elif tool_name == "search_rules":
         for rule in result["rules"]:
@@ -70,13 +72,6 @@ def record_tool_result(tool_evidence: dict, tool_name: str, arguments: dict, res
     finished_tool_call = {"tool_name": tool_name, "arguments": arguments, "result": result}
     tool_evidence["finished_tool_calls"].append(finished_tool_call)
     return result
-
-
-def _add_to_list(lists_by_key: dict[str, list], key: str, new_item) -> None:
-    """Add an item to the list with this key. The first time, there is no list yet, so we create it."""
-    if key not in lists_by_key:
-        lists_by_key[key] = []
-    lists_by_key[key].append(new_item)
 
 
 def _save_calculation(tool_evidence: dict, calculation: dict) -> dict:
