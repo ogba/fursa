@@ -15,6 +15,8 @@ the arithmetic. The same input always gives the same result.
     margin       = profit / price
 
 The percentages are the "money rules" on the company page. They live in the database.
+
+The tools calculate_profit and compare_ways_to_deliver (mcp/tools.py) use calculate_cost().
 """
 
 from ..database import company_store, tender_store
@@ -31,6 +33,8 @@ def calculate_cost(
     delivery_option: dict,
 ) -> dict:
     """The full calculation for one way to deliver the work.
+
+    The AI model chooses the team, the contract value, the other costs and the partner.
 
     team              [{"role": "AI Engineer", "people": 2, "months": 6}]
     contract_value    the price in the document, or 0 if there is none. Then we work out our own price
@@ -53,7 +57,9 @@ def calculate_cost(
     fixed_costs = team_cost + other_costs + overhead + reserve
 
     # Step 3: The costs that are a part of the price
-    partner_share = partner["share_pct"] / 100 if partner else 0
+    partner_share = 0
+    if partner:
+        partner_share = partner["share_pct"] / 100
     guarantee_share = money_rules["guarantee_pct"] / 100
 
     # Step 4: If the tender gives no budget, choose the price that leaves the margin we aim for
@@ -71,6 +77,7 @@ def calculate_cost(
         money_rules["min_margin_pct"], fixed_costs, partner_share, guarantee_share
     )
 
+    # Step 6: Put the result together. We round only here, so small differences do not add up
     calculation = {
         "delivery_option": delivery_option["id"],
         "delivery_name": delivery_option["name"],
@@ -92,9 +99,10 @@ def calculate_cost(
         "good_enough": round(margin_pct, 6) >= money_rules["min_margin_pct"],
         "lowest_good_price": round(lowest_good_price),
     }
-    trace_steps.record_calculation(
-        calculation, _collect_calculation_inputs(calculation, other_costs, partner, delivery_option, money_rules)
-    )
+
+    # Step 7: Record it in Langfuse
+    calculation_inputs = _collect_calculation_inputs(calculation, other_costs, partner, delivery_option, money_rules)
+    trace_steps.record_calculation(calculation, calculation_inputs)
     return calculation
 
 
@@ -112,13 +120,13 @@ def _calculate_price_for_margin(
 
 
 def _calculate_team_cost(team: list[dict]) -> float:
+    """People x months x average monthly cost, for every job together."""
     if not team:
         raise ValueError("Name the people who do the work.")
     total_team_cost = 0.0
     for team_member in team:
-        total_team_cost += (
-            _calculate_average_monthly_cost(team_member["role"]) * team_member["people"] * team_member["months"]
-        )
+        average_monthly_cost = _calculate_average_monthly_cost(team_member["role"])
+        total_team_cost += average_monthly_cost * team_member["people"] * team_member["months"]
     return total_team_cost
 
 
@@ -137,14 +145,16 @@ def _check_contract_value(tender_id: str, contract_value: float) -> None:
     document = tender_store.get_tender(tender_id)["document"]
     value_in_document = tender_details.find_contract_terms(document)["value"]
 
+    # The model says "no budget", but there is one
     if contract_value == 0 and value_in_document:
         raise ValueError(f"The document gives a contract value: SAR {value_in_document:,}. Use it.")
 
     if contract_value > 0 and not value_in_document:
         # The document has no clear "Contract value" line. Then the number must at least be somewhere in the text
-        possible_spellings = (f"{contract_value:,.0f}", f"{contract_value:.0f}", f"{contract_value / 1e6:g} million")
-        is_in_document = any(spelling in document for spelling in possible_spellings)
-        if not is_in_document:
+        with_commas = f"{contract_value:,.0f}"  # 3,600,000
+        without_commas = f"{contract_value:.0f}"  # 3600000
+        in_millions = f"{contract_value / 1e6:g} million"  # 3.6 million
+        if with_commas not in document and without_commas not in document and in_millions not in document:
             raise ValueError("This contract value is not in the document. Use 0, and I work out our price.")
 
 
@@ -157,14 +167,22 @@ def _collect_calculation_inputs(
         average_monthly_cost = round(_calculate_average_monthly_cost(team_member["role"]))
         team_with_costs.append(team_member | {"average_monthly_cost": average_monthly_cost})
 
+    price_source = "given in the document"
+    if calculation["our_price"]:
+        price_source = "worked out from our target margin"
+    partner_share_pct = 0
+    if partner:
+        partner_share_pct = partner["share_pct"]
+
     calculation_inputs = {
         "team": team_with_costs,
         "way_to_deliver": delivery_option,
-        "price": "worked out from our target margin" if calculation["our_price"] else "given in the document",
+        "price": price_source,
         "contract_value": calculation["contract_value"],
         "other_costs": other_costs,
-        "partner_share_pct": partner["share_pct"] if partner else 0,
+        "partner_share_pct": partner_share_pct,
     }
+    # The money rules also hold the ways to deliver. We show only the percentages
     for rule_name, rule_value in money_rules.items():
         if rule_name.endswith("_pct"):
             calculation_inputs[rule_name] = rule_value

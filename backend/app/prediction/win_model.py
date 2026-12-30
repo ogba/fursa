@@ -5,6 +5,8 @@ It learns from 600 mock past bids (data/past_bids). The data is invented, so the
 how the method works. It says nothing about a real market.
 
     data/past_bids/past_bids.csv -> get_trained_model() -> predict_win_chance() -> 63%
+
+The number is information for the manager. It does not change the decision, and the guardrails don't use it.
 """
 
 from functools import cache
@@ -25,6 +27,8 @@ NUMERIC_COLUMNS = ["value_millions", "similar_projects", "margin_pct", "partner"
 
 
 class TrainedWinModel(NamedTuple):
+    """The model, and two facts about it. A NamedTuple is a small group of values with names."""
+
     pipeline: Pipeline
     score_on_unseen_bids: float  # how good it is on bids it never saw (ROC AUC): 0.5 is guessing, 1 is perfect
     number_of_bids: int
@@ -32,6 +36,7 @@ class TrainedWinModel(NamedTuple):
 
 @cache  # train once, in under a second, and then keep the model in memory
 def get_trained_model() -> TrainedWinModel:
+    """Learn from the past bids. setup.py calls this at the start, so the first prediction is fast."""
     # Step 1: Read the past bids
     past_bids = pd.read_csv(settings().data_dir / "past_bids" / "past_bids.csv")
 
@@ -50,6 +55,7 @@ def get_trained_model() -> TrainedWinModel:
     pipeline.fit(training_bids, training_bids["won"])
 
     # Step 5: Test it on the bids it never saw
+    # [:, 1] takes the second column. The model gives two chances for each bid: [lost, won]
     predicted_chances = pipeline.predict_proba(test_bids)[:, 1]
     score_on_unseen_bids = round(roc_auc_score(test_bids["won"], predicted_chances), 2)
     return TrainedWinModel(pipeline, score_on_unseen_bids, len(past_bids))
@@ -62,6 +68,7 @@ def predict_win_chance(
 
     Example: predict_win_chance("AI", 3_000_000, 4, 20, False)["win_chance_pct"] is a number from 0 to 100
     """
+    # Step 1: Put the facts in the same columns as the past bids
     trained_model = get_trained_model()
     model_input = {
         "field": tender_field,
@@ -70,7 +77,9 @@ def predict_win_chance(
         "margin_pct": margin_pct,
         "partner": int(with_partner),
     }
-    # The model gives two chances: [lost, won]. We take the second one
+
+    # Step 2: Ask the model
+    # [0, 1] takes row 0 (we ask about one tender) and column 1 (the chance of "won")
     win_chance = float(trained_model.pipeline.predict_proba(pd.DataFrame([model_input]))[0, 1])
 
     trace_steps.record_prediction(

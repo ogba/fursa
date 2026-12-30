@@ -12,6 +12,11 @@ from datetime import datetime
 
 from .file_reader import NEW_PAGE
 
+# How to read a regular expression:
+#     ^    the start of a line        +    one or more of the thing before it
+#     \d   a digit                    ?    the thing before it may be missing
+#     \s   a space or a new line      ( )  the part we want. match[1] is the first one, match[2] the second
+
 # A line that starts with "M3. ", up to the end of the sentence.
 # In a PDF, one sentence can take several lines. So we read on until something else starts:
 # "Evidence:", the next requirement, a numbered line, a list, an empty line, or a new page.
@@ -57,11 +62,17 @@ def remove_spaces(text: str) -> str:
 
 
 def find_page_of_quote(document_text: str, quote: str) -> int | None:
-    """The page where these exact words start, or None if they are not in the document."""
+    """The page where these exact words start, or None if they are not in the document.
+
+    save_noted_requirements() in tender_store.py uses this to check what the AI model copied.
+    """
+    # Step 1: Search in the whole document, because a sentence can go on over two pages
     pages = [remove_spaces(page) for page in document_text.split(NEW_PAGE)]
     quote_start_position = "".join(pages).find(remove_spaces(quote))
     if quote_start_position < 0:
         return None
+
+    # Step 2: Add up the lengths of the pages, until we pass the place that we found
     page_end_position = 0
     for page_number, page in enumerate(pages, start=1):
         page_end_position += len(page)
@@ -88,6 +99,7 @@ def find_contract_terms(document_text: str) -> dict:
 
 
 def _find_text(pattern: str, document_text: str) -> str | None:
+    """The first text that fits the pattern, on one line, or None."""
     match = re.search(pattern, document_text, re.MULTILINE)
     if not match:
         return None
@@ -95,6 +107,7 @@ def _find_text(pattern: str, document_text: str) -> str | None:
 
 
 def _find_number(pattern: str, document_text: str) -> int | None:
+    """The same for a number: "3,600,000" becomes 3600000."""
     number_text = _find_text(pattern, document_text)
     if not number_text:
         return None
@@ -108,6 +121,8 @@ def guess_tender_card(title: str, document_text: str) -> dict:
     """Find the details of an uploaded file with simple rules. This works without an AI model."""
     document_lines = _list_useful_lines(document_text)
 
+    # The real files have a line such as "Cloud Services Tender Name". If not, we use the title of the
+    # file, or the first line
     title_field_match = re.search(r"^(.+?) Tender Name$", document_text, re.MULTILINE)
     if title_field_match:
         title = title_field_match[1]
@@ -142,6 +157,7 @@ def _list_useful_lines(document_text: str) -> list[str]:
 
 
 def _guess_field(document_text: str) -> str:
+    """The field whose keyword is in the document. The prediction model needs it."""
     searchable_text = f" {document_text.lower()} "
     for field, keywords in KEYWORDS_BY_FIELD.items():
         for keyword in keywords:
@@ -151,6 +167,7 @@ def _guess_field(document_text: str) -> str:
 
 
 def _find_closing_date(document_text: str) -> str | None:
+    """The last day to send the offer, as YYYY-MM-DD. Documents write dates in three ways."""
     match = re.search(r"Closing date:?\s+(\d{4}-\d\d-\d\d|\d{1,2} [A-Z][a-z]+ \d{4})", document_text, re.IGNORECASE)
     if not match:
         match = re.search(r"(\d\d/\d\d/\d{4}) Tender Closing Date", document_text)
@@ -164,6 +181,7 @@ def _find_closing_date(document_text: str) -> str | None:
 
 
 def _parse_date(text: str, date_format: str = "%Y-%m-%d") -> datetime | None:
+    """The date, or None if the text is not a date in this format."""
     try:
         return datetime.strptime(text, date_format)
     except ValueError:
@@ -185,11 +203,11 @@ def keep_confirmed_details(tender_card: dict, document_text: str) -> dict:
     # A date can be written in many ways. We look for its day and its year.
     for detail_name in ("issued", "closing"):
         parsed_date = _parse_date(tender_card.get(detail_name) or "")
-        if (
-            parsed_date
-            and re.search(rf"\b0?{parsed_date.day}\b", document_text)
-            and str(parsed_date.year) in document_text
-        ):
+        if not parsed_date:
+            continue
+        day_is_in_document = re.search(rf"\b0?{parsed_date.day}\b", document_text)
+        year_is_in_document = str(parsed_date.year) in document_text
+        if day_is_in_document and year_is_in_document:
             confirmed_details[detail_name] = parsed_date.date().isoformat()
 
     if tender_card.get("field") in KEYWORDS_BY_FIELD:

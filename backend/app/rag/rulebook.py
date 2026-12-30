@@ -13,6 +13,8 @@ Qdrant is the vector database. It runs both searches and joins the two lists.
 
     at startup:       data/rules.json -> build_index() -> Qdrant
     during the work:  question -> search_rulebook() -> the best 3 rules
+
+setup.py builds the index. The tool search_rules (mcp/tools.py) searches in it.
 """
 
 import json
@@ -35,12 +37,15 @@ CANDIDATES_PER_SEARCH = 10  # how many rules each of the two searches may offer
 @cache
 def load_rules() -> dict[str, dict]:
     """Every rule by its id: {"RULE-1": {"title": ..., "text": ...}}"""
-    rules = json.loads((settings().data_dir / "rules.json").read_text())
-    return {rule["id"]: rule for rule in rules}
+    rules_by_id = {}
+    for rule in json.loads((settings().data_dir / "rules.json").read_text()):
+        rules_by_id[rule["id"]] = rule
+    return rules_by_id
 
 
 @cache
 def get_qdrant_client() -> QdrantClient:
+    """The connection to the vector database."""
     return QdrantClient(url=settings().qdrant_url, timeout=30)
 
 
@@ -52,6 +57,7 @@ def get_meaning_model() -> TextEmbedding:
 
 @cache
 def get_exact_words_model() -> SparseTextEmbedding:
+    """BM25: it counts words. A rare word in both texts counts more than a common one."""
     return SparseTextEmbedding("Qdrant/bm25", cache_dir=str(settings().state_dir / "models"))
 
 
@@ -64,23 +70,27 @@ def build_index() -> int:
     rules = list(load_rules().values())
 
     # Step 1: Write each rule as one text, in both languages
-    rule_texts = [f"{rule['title']}. {rule['text']}\n{rule['title_ar']}. {rule['text_ar']}" for rule in rules]
+    rule_texts = []
+    for rule in rules:
+        rule_texts.append(f"{rule['title']}. {rule['text']}\n{rule['title_ar']}. {rule['text_ar']}")
 
     # Step 2: Turn every text into the two kinds of vectors
     meaning_vectors = list(get_meaning_model().embed(rule_texts))
     exact_words_vectors = list(get_exact_words_model().embed(rule_texts))
 
     # Step 3: Create an empty collection. A collection in Qdrant is like a table
-    if get_qdrant_client().collection_exists(collection_name):
-        get_qdrant_client().delete_collection(collection_name)
+    qdrant_client = get_qdrant_client()
+    if qdrant_client.collection_exists(collection_name):
+        qdrant_client.delete_collection(collection_name)
     vector_size = len(meaning_vectors[0])
-    get_qdrant_client().create_collection(
+    qdrant_client.create_collection(
         collection_name,
         vectors_config={MEANING_VECTOR_NAME: models.VectorParams(size=vector_size, distance=models.Distance.COSINE)},
         sparse_vectors_config={EXACT_WORDS_VECTOR_NAME: models.SparseVectorParams(modifier=models.Modifier.IDF)},
     )
 
     # Step 4: Save the vectors. We save only the id of the rule with them, because we have the text ourselves
+    # zip() goes through the three lists together: rule 1 with its two vectors, then rule 2...
     qdrant_points = []
     for rule, meaning_vector, exact_words_vector in zip(rules, meaning_vectors, exact_words_vectors, strict=True):
         vectors = {
@@ -88,11 +98,12 @@ def build_index() -> int:
             EXACT_WORDS_VECTOR_NAME: models.SparseVector(**exact_words_vector.as_object()),
         }
         qdrant_points.append(models.PointStruct(id=rule["number"], payload={"rule": rule["id"]}, vector=vectors))
-    get_qdrant_client().upsert(collection_name, points=qdrant_points, wait=True)
+    qdrant_client.upsert(collection_name, points=qdrant_points, wait=True)
     return len(qdrant_points)
 
 
 def index_exists() -> bool:
+    """For the health check in api/system.py."""
     return get_qdrant_client().collection_exists(settings().qdrant_collection)
 
 
@@ -129,9 +140,11 @@ def search_rulebook(question: str) -> list[dict]:
 
 
 def _search_qdrant(question: str) -> list[models.ScoredPoint]:
-    # Step 1: Turn the question into the same two kinds of vectors as the rules
-    meaning_vector = next(iter(get_meaning_model().embed([question]))).tolist()
-    exact_words_vector = next(iter(get_exact_words_model().query_embed(question)))
+    """The best matches from Qdrant, the best one first. Each match has a score and the id of a rule."""
+    # Step 1: Turn the question into the same two kinds of vectors as the rules.
+    # The models answer with one vector for each text. We have one text, so we take the first vector
+    meaning_vector = list(get_meaning_model().embed([question]))[0].tolist()
+    exact_words_vector = list(get_exact_words_model().query_embed(question))[0]
 
     # Step 2: Search twice, and join the two lists by rank. RRF (reciprocal rank fusion) gives a
     # high place to a rule that is near the top of both lists.
