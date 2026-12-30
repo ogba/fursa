@@ -1,7 +1,9 @@
 """Read the title, the agency and the dates of an uploaded tender with the AI model.
 
 These details are only for the screen. The app checks them against the document
-(tender_details.keep_confirmed), and it also works without them.
+(keep_confirmed_details in tender_details.py), and it also works without them.
+
+api/tenders.py uses this for an upload, if there is an OpenAI key.
 """
 
 import json
@@ -42,6 +44,7 @@ def read_tender_card(document_text: str) -> dict:
 
     If OpenAI has a problem, the result is empty and the upload goes on.
     """
+    # Step 1: Put the request together
     request = {
         "model": settings().openai_model,
         "store": False,
@@ -52,11 +55,14 @@ def read_tender_card(document_text: str) -> dict:
         # A fixed JSON schema: the model can only answer in this shape
         "text": {"format": {"type": "json_schema", "name": "card", "strict": True, "schema": TENDER_CARD_SCHEMA}},
     }
+
+    # Step 2: Decide what Langfuse may see. An upload ("MY-") can be private
     is_private = privacy.tender_is_private("MY-")
-    trace_input = {
-        "instructions": request["instructions"],
-        "input": "[hidden]" if is_private else request["input"],
-    }
+    trace_input = {"instructions": request["instructions"], "input": request["input"]}
+    if is_private:
+        trace_input["input"] = "[hidden]"
+
+    # Step 3: Ask OpenAI. The answer is JSON text
     try:
         # An upload is not an evaluation yet, so it gets a small trace of its own
         with recorder.record_step(
@@ -67,10 +73,10 @@ def read_tender_card(document_text: str) -> dict:
             model=request["model"],
         ) as trace_step:
             response = get_openai_client().responses.create(**request)
-            trace_step.update(
-                output="[hidden]" if is_private else response.output_text,
-                usage_details=trace_steps.count_tokens_once(response.usage),
-            )
+            trace_output = response.output_text
+            if is_private:
+                trace_output = "[hidden]"
+            trace_step.update(output=trace_output, usage_details=trace_steps.count_tokens_once(response.usage))
             return json.loads(response.output_text)
     except (openai.OpenAIError, ValueError) as error:
         logging.getLogger("fursa").warning("could not read the card: %s", type(error).__name__)

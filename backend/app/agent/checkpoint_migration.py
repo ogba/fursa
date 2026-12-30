@@ -4,7 +4,8 @@ LangGraph saves every field of the state under its name. The names in state.py a
 became clearer, so an evaluation that was saved before needs the same new names. Without this, it would
 look empty, and nobody could decide on it or continue it.
 
-This runs when the app starts. If everything is up to date, it changes nothing.
+This runs when the app starts (get_agent in graph.py). If everything is up to date, it changes nothing.
+To understand the agent, you can skip this file.
 
 LangGraph keeps an evaluation in three tables:
 
@@ -66,15 +67,21 @@ def _migrate_saved_values(connection: Connection, table_name: str) -> None:
     ).fetchall()
 
     for row in saved_rows:
+        # Step 1: Read the old value. The serializer turns LangGraph's bytes into Python values, and back
         old_field = row["channel"]
         old_value = serializer.loads_typed((row["type"], row["blob"]))
+
+        # Step 2: Give it the new names
         if old_field == START_FIELD:
-            new_field, new_value = START_FIELD, _rename_first_state(old_value)
+            new_field = START_FIELD
+            new_value = _rename_first_state(old_value)
         else:
-            new_field, new_value = NEW_STATE_FIELDS[old_field], _rename_inside(old_field, old_value)
-        if (new_field, new_value) == (old_field, old_value):
+            new_field = NEW_STATE_FIELDS[old_field]
+            new_value = _rename_inside(old_field, old_value)
+        if new_field == old_field and new_value == old_value:
             continue  # this first state has the new names already
 
+        # Step 3: Save it in the same row
         value_type, value_bytes = serializer.dumps_typed(new_value)
         connection.execute(
             f"UPDATE {table_name} SET channel = %s, type = %s, blob = %s WHERE ctid = %s",
@@ -107,7 +114,8 @@ def _rename_first_state(first_state: dict) -> dict:
     """The first state of an evaluation is saved as one value, with all fields inside."""
     renamed_state = {}
     for field, value in first_state.items():
-        renamed_state[NEW_STATE_FIELDS.get(field, field)] = _rename_inside(field, value)
+        new_field = NEW_STATE_FIELDS.get(field, field)  # a field without a new name keeps its name
+        renamed_state[new_field] = _rename_inside(field, value)
     return renamed_state
 
 
@@ -121,6 +129,7 @@ def _rename_inside(old_field: str, value):
 
 
 def _rename_evidence(old_evidence: dict) -> dict:
+    """The evidence has lists with dictionaries inside, and those have older names too."""
     evidence = _rename_keys(old_evidence, NEW_EVIDENCE_FIELDS)
     evidence["finished_tool_calls"] = [
         _rename_keys(tool_call, NEW_TOOL_CALL_FIELDS) for tool_call in evidence["finished_tool_calls"]
@@ -133,8 +142,13 @@ def _rename_evidence(old_evidence: dict) -> dict:
 
 
 def _rename_keys(values: dict, new_names: dict[str, str]) -> dict:
-    """
+    """The same values under their new names. A name that is not in the list stays.
+
     >>> _rename_keys({"turns": 3, "other": 1}, {"turns": "agent_iteration_count"})
     {'agent_iteration_count': 3, 'other': 1}
     """
-    return {new_names.get(name, name): value for name, value in values.items()}
+    renamed_values = {}
+    for name, value in values.items():
+        new_name = new_names.get(name, name)
+        renamed_values[new_name] = value
+    return renamed_values

@@ -1,4 +1,7 @@
-"""Errors of the agent."""
+"""The error that stops the agent.
+
+graph.py and openai_model.py raise it. evaluation_manager.py catches it and saves its message.
+"""
 
 
 class AgentStopped(Exception):

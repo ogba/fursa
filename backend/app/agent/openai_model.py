@@ -5,6 +5,7 @@
 
 The model never runs a tool. It only answers "call check_team with these inputs". Our graph then
 calls the tool through MCP, adds the result to the conversation, and asks the model again.
+get_next_action() in graph.py uses this file.
 """
 
 from functools import cache
@@ -20,6 +21,7 @@ from .tool_definitions import get_tool_definitions
 
 @cache  # one client for the whole app: it keeps the connection open
 def get_openai_client() -> openai.OpenAI:
+    """The connection to OpenAI. card_reader.py uses it too."""
     return openai.OpenAI(
         api_key=settings().openai_api_key.get_secret_value(),
         base_url=settings().openai_base_url,
@@ -42,16 +44,22 @@ def ask_openai_for_next_action(conversation_history: list[dict], evaluation_id: 
         # Step 2: Send it. OpenAI selects a tool and fills in its input
         raw_response = _send_request(request)
         response = raw_response.parse()
-        new_conversation_items = [item.model_dump(mode="json", exclude_none=True) for item in response.output]
+        new_conversation_items = []
+        for item in response.output:
+            # model_dump() turns an object of the library into a dictionary, so we can save it in the state
+            new_conversation_items.append(item.model_dump(mode="json", exclude_none=True))
 
         # Step 3: Show the response in Langfuse
         trace_steps.add_openai_response(trace_step, trace_title, raw_response, response, new_conversation_items)
 
         # Step 4: An answer that was cut off is not useful
         if response.status != "completed":
-            incomplete_reason = response.incomplete_details.reason if response.incomplete_details else response.status
+            incomplete_reason = response.status
+            if response.incomplete_details:
+                incomplete_reason = response.incomplete_details.reason
             raise AgentStopped(f"OpenAI stopped before it finished ({incomplete_reason}). Press Continue to try again.")
 
+    # Step 5: Count the tokens. The screen shows the total
     token_usage = {
         "input": response.usage.input_tokens,
         "cached": response.usage.input_tokens_details.cached_tokens,
@@ -67,6 +75,7 @@ def read_instructions() -> str:
 
 
 def _create_request(conversation_history: list[dict]) -> dict:
+    """Everything that OpenAI gets. It keeps no memory, so we send the whole conversation every time."""
     return {
         "model": settings().openai_model,
         "instructions": read_instructions(),

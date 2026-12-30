@@ -6,7 +6,7 @@
       +------ "look again" -----------------------------+
 
     Name of the step   Function in this file         What it does
-    think              choose_next_action()          chooses the next tools (the AI model, or the built-in rules)
+    think              choose_next_action()          asks the AI model (or the built-in rules) for the next tools
     use_tools          run_requested_tools()         calls them on the MCP server
     check              validate_answer()             compares the answer with what the tools found
     you_decide         wait_for_manager_decision()   waits for a person
@@ -19,6 +19,8 @@ Every function gets the state and returns a Command. A Command says two things:
 
 LangGraph saves the state in PostgreSQL after every step. If the server stops, the evaluation continues
 from the last finished step.
+
+evaluation_manager.py starts this graph. It reads final_recommendation from the state when the graph waits.
 """
 
 import atexit
@@ -41,11 +43,11 @@ from ..database import company_store, evaluation_store, event_store, tender_stor
 from ..mcp import client as mcp_client
 from ..rag import rulebook
 from ..tracing import trace_steps
-from . import guardrails
+from . import built_in_rules, guardrails
 from .answer import SUBMIT_ANSWER_TOOL, FinalAnswer
 from .checkpoint_migration import migrate_saved_checkpoints
 from .errors import AgentStopped
-from .next_step import get_next_action
+from .openai_model import ask_openai_for_next_action
 from .state import AgentState
 from .tool_evidence import record_tool_result
 
@@ -54,6 +56,7 @@ from .tool_evidence import record_tool_result
 
 def choose_next_action(state: AgentState) -> Command[Literal["use_tools", "check"]]:
     """Choose the next tools. If the agent hands in its answer, go to the check."""
+    # An AI model could go round in circles for ever. The limit also protects our OpenAI credit
     maximum_iterations = settings().agent_max_turns
     if state["agent_iteration_count"] >= maximum_iterations:
         raise AgentStopped(f"The agent did not finish within {maximum_iterations} turns, so I stopped it.")
@@ -65,27 +68,56 @@ def choose_next_action(state: AgentState) -> Command[Literal["use_tools", "check
 
     # Step 2: Read which tools it chose
     new_conversation_items = next_action["new_conversation_items"]
-    requested_tool_calls = [item for item in new_conversation_items if item.get("type") == "function_call"]
+    requested_tool_calls = []
+    for item in new_conversation_items:
+        if item.get("type") == "function_call":  # there can also be other items, such as the model's reasoning
+            requested_tool_calls.append(item)
     if not requested_tool_calls:
         raise AgentStopped("The model answered without using a tool. Press Continue to try again.")
 
     # Step 3: Go on. The answer must come alone, because other results could still change it
     agent_submits_answer = len(requested_tool_calls) == 1 and requested_tool_calls[0]["name"] == SUBMIT_ANSWER_TOOL
+    if agent_submits_answer:
+        next_step = "check"
+    else:
+        next_step = "use_tools"
     return Command(
         update={
             "conversation_history": state["conversation_history"] + new_conversation_items,
             "agent_iteration_count": state["agent_iteration_count"] + 1,
-            "manager_investigation_request": "",
+            "manager_investigation_request": "",  # the agent has seen it now
         },
-        goto="check" if agent_submits_answer else "use_tools",
+        goto=next_step,
     )
+
+
+def get_next_action(state: AgentState) -> dict:
+    """Ask the AI model or the built-in rules. Both answer in the same format, so the graph treats them the same.
+
+    Returns {"new_conversation_items": [tool calls], "token_usage": {tokens}}.
+    """
+    evaluation_id = state["evaluation_id"]
+    conversation_history = state["conversation_history"]
+
+    if state["execution_mode"] == "live":
+        return ask_openai_for_next_action(conversation_history, evaluation_id)
+
+    investigation_request = state["manager_investigation_request"]
+    tool_calls = built_in_rules.choose_tool_calls(
+        state["tender_and_company_context"], state["tool_evidence"], investigation_request
+    )
+    trace_steps.record_built_in_rules(evaluation_id, conversation_history, investigation_request, tool_calls)
+    return {"new_conversation_items": tool_calls, "token_usage": {}}  # no AI model, so no tokens
 
 
 # ---- Step "use_tools" --------------------------------------------------------------
 
 
 def run_requested_tools(state: AgentState) -> Command[Literal["think"]]:
-    """Call every tool that the agent asked for, and add the results to the conversation."""
+    """Call every tool that the agent asked for, and add the results to the conversation.
+
+    The requests come from the step "think". The next "think" reads the results.
+    """
     _show_step_on_screen(state, "use_tools")
 
     # We change a copy. If a tool call fails in the middle, the saved state is still correct
@@ -104,7 +136,10 @@ def run_requested_tools(state: AgentState) -> Command[Literal["think"]]:
 
 
 def _run_tool_call(state: AgentState, tool_call: dict, updated_evidence: dict) -> dict:
-    """One tool call, from the request of the model to the result."""
+    """One tool call, from the request of the model to the result.
+
+    It also writes the result into updated_evidence. The guardrails compare the answer with it later.
+    """
     evaluation_id = state["evaluation_id"]
     tool_call_id = tool_call["call_id"]
     tool_name = tool_call["name"]
@@ -148,6 +183,7 @@ def _run_tool_call(state: AgentState, tool_call: dict, updated_evidence: dict) -
 
 
 def _read_tool_arguments(tool_call: dict) -> dict:
+    """The input of a tool. The model sends it as JSON text, and we need a dictionary."""
     try:
         return json.loads(tool_call["arguments"])
     except ValueError:
@@ -155,6 +191,7 @@ def _read_tool_arguments(tool_call: dict) -> dict:
 
 
 def _refuse_unknown_tool(tool_name: str) -> None:
+    """Raise an error if this is not a tool of the MCP server. The model reads the message and tries again."""
     if tool_name == SUBMIT_ANSWER_TOOL:
         raise mcp_client.ToolCallError("Hand in the answer on its own, after you have read the other results.")
     known_tool_names = [tool["name"] for tool in mcp_client.list_tools()]
@@ -187,6 +224,7 @@ def validate_answer(state: AgentState) -> Command[Literal["think", "you_decide"]
 
 
 def _find_problems(state: AgentState, requirements: list[dict], submitted_answer: dict) -> list[str]:
+    """Everything that is wrong with the answer. An empty list means: the answer is good."""
     try:
         answer = FinalAnswer.model_validate(submitted_answer)  # first the shape: are all fields there?
     except ValidationError as error:
@@ -195,8 +233,10 @@ def _find_problems(state: AgentState, requirements: list[dict], submitted_answer
 
 
 def _reject_answer(state: AgentState, submit_tool_call: dict, problems: list[str]) -> Command:
-    """The agent gets the list of problems and tries again, but not for ever."""
+    """The agent gets the list of problems and tries again, but not for ever. This is the correction loop."""
     event_store.save_event(state["evaluation_id"], "returned", problems=problems)
+
+    # Step 1: Stop after too many wrong answers. A person should look at it then
     rejection_count = state["validation_rejection_count"] + 1
     maximum_rejections = settings().agent_max_returns
     if rejection_count >= maximum_rejections:
@@ -204,6 +244,8 @@ def _reject_answer(state: AgentState, submit_tool_call: dict, problems: list[str
             f"The answer failed its checks {maximum_rejections} times, so I did not accept it. "
             f"Last problem: {problems[0]}"
         )
+
+    # Step 2: The problems are the "result" of submit_answer, so the model reads them in its next turn
     rejection_message = _create_tool_result_message(submit_tool_call, {"accepted": False, "problems": problems})
     return Command(
         update={
@@ -215,6 +257,7 @@ def _reject_answer(state: AgentState, submit_tool_call: dict, problems: list[str
 
 
 def _accept_answer(state: AgentState, submit_tool_call: dict, requirements: list[dict], answer: FinalAnswer) -> Command:
+    """Save the answer as the final recommendation, and go to the manager."""
     final_recommendation = _create_final_recommendation(answer, requirements, state["tool_evidence"])
     event_store.save_event(state["evaluation_id"], "accepted", decision=answer.decision)
     trace_steps.record_recommendation(state["evaluation_id"], final_recommendation, state["tool_evidence"])
@@ -230,7 +273,12 @@ def _accept_answer(state: AgentState, submit_tool_call: dict, requirements: list
 
 
 def _create_final_recommendation(answer: FinalAnswer, requirements: list[dict], tool_evidence: dict) -> dict:
-    """The answer, with everything that the result page shows next to it."""
+    """The answer, with everything that the result page shows next to it.
+
+    The numbers come from the evidence and the company data, never from the text of the model.
+    The names "needs", "cost" and "ways" are a part of the API: the screens use them.
+    """
+    # Step 1: Put the full text of the rule next to each quote
     quotes_with_rules = []
     for quote in answer.quotes:
         rule = rulebook.load_rules()[quote.rule_id]
@@ -244,8 +292,14 @@ def _create_final_recommendation(answer: FinalAnswer, requirements: list[dict], 
                 "text_ar": rule["text_ar"],
             }
         )
+
+    # Step 2: Show the ways to deliver only if the agent compared them
     calculations = tool_evidence["calculations"]
-    delivery_options = list(calculations.values()) if tool_evidence["delivery_options_compared"] else []
+    delivery_options = []
+    if tool_evidence["delivery_options_compared"]:
+        delivery_options = list(calculations.values())
+
+    # Step 3: Put everything together. "a | b" joins two dictionaries, and b wins if both have a field
     return answer.model_dump() | {
         "needs": requirements,
         "cost": calculations.get(answer.cost_id),
@@ -266,6 +320,8 @@ def wait_for_manager_decision(state: AgentState) -> Command[Literal["think", "__
     evaluation_manager.apply_manager_decision() starts the graph again, and interrupt() returns the decision.
     """
     manager_decision = interrupt(state["final_recommendation"]["decision"])
+
+    # "Approve" and "reject" end the work. The decision itself is already saved
     if manager_decision["action"] != "look_again":
         return Command(goto=END)
 
@@ -287,6 +343,7 @@ def wait_for_manager_decision(state: AgentState) -> Command[Literal["think", "__
 
 
 def _show_step_on_screen(state: AgentState, step_name: str) -> None:
+    """Save an event. The screen reads the events all the time (stream_events in api/runs.py)."""
     event_store.save_event(state["evaluation_id"], "node", node=step_name)
     _pause_so_people_can_follow(state)
 
@@ -298,7 +355,7 @@ def _pause_so_people_can_follow(state: AgentState) -> None:
 
 
 def _find_unanswered_tool_calls(conversation_history: list[dict]) -> list[dict]:
-    """The tool calls that have no result yet."""
+    """The tool calls that have no result yet. Those are the ones from the last "think" step."""
     answered_call_ids = set()
     for item in conversation_history:
         if item.get("type") == "function_call_output":
@@ -325,6 +382,7 @@ def _create_tool_result_message(tool_call: dict, tool_result: dict) -> dict:
 
 @cache  # build it once, and use it for every evaluation
 def get_agent() -> CompiledStateGraph:
+    """The finished graph, ready to run. evaluation_manager.py uses it."""
     # Step 1: Connect to PostgreSQL, where LangGraph saves the state after every step (a "checkpoint")
     connection_pool = ConnectionPool(
         settings().database_url,

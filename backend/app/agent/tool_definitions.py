@@ -11,6 +11,8 @@ Example of one definition:
     {"type": "function", "name": "check_team", "description": "Check if enough of our people...",
      "parameters": {"type": "object", "properties": {"why": ..., "requirement_id": ..., "people": ...}},
      "strict": True}
+
+openai_model.py sends these definitions with every request.
 """
 
 from functools import cache
@@ -37,15 +39,18 @@ def get_tool_definitions() -> list[dict]:
 
 
 def _create_definition(name: str, description: str, input_schema: dict) -> dict:
+    """One tool in the format of OpenAI. input_schema says which inputs the tool has."""
+    # Step 1: Follow OpenAI's rules for the schema
     parameters = _convert_to_strict_schema(input_schema, input_schema.get("$defs", {}))
     parameters.pop("description", None)
 
-    input_properties = parameters["properties"]
-    input_properties.pop(mcp_client.TENDER_ID_INPUT, None)
-    input_properties = {
-        "why": REASON_INPUT
-    } | input_properties  # "why" comes first, so the model thinks before it fills in the rest
+    # Step 2: Remove the tender, and add "why". It comes first, so the model thinks before it fills in the rest
+    input_properties = {"why": REASON_INPUT}
+    for input_name, input_description in parameters["properties"].items():
+        if input_name != mcp_client.TENDER_ID_INPUT:
+            input_properties[input_name] = input_description
 
+    # Step 3: Put the definition together
     parameters["properties"] = input_properties
     parameters["required"] = list(input_properties)
     return {
@@ -66,20 +71,26 @@ def _convert_to_strict_schema(schema, shared_type_schemas: dict):
 
     A schema has smaller schemas inside. So this function calls itself for each part.
     """
+    # A list, a text or a number: only a list can have more schemas inside
     if isinstance(schema, list):
         return [_convert_to_strict_schema(part, shared_type_schemas) for part in schema]
     if not isinstance(schema, dict):
         return schema
+
+    # A link: use the type that it points to
     if "$ref" in schema:
         type_name = schema["$ref"].split("/")[-1]  # "#/$defs/RoleCount" -> "RoleCount"
         return _convert_to_strict_schema(shared_type_schemas[type_name], shared_type_schemas)
 
+    # A dictionary: copy every part that we keep
     strict_schema = {}
     for key, value in schema.items():
         is_title_text = key == "title" and isinstance(value, str)  # not a field that is called "title"
         if key in ("$defs", "default") or is_title_text:
             continue
         strict_schema[key] = _convert_to_strict_schema(value, shared_type_schemas)
+
+    # An object is a group of fields: all are required, and no others are allowed
     if strict_schema.get("type") == "object":
         strict_schema["required"] = list(strict_schema.get("properties", {}))
         strict_schema["additionalProperties"] = False
