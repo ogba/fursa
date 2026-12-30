@@ -34,7 +34,7 @@ It works without an OpenAI key: simple built-in rules pick the next step, and ev
 2. **Watch the agent.** You see where it is, which tool it calls, why, and what it found.
 3. **Decide.** Agree, disagree, or ask it to look again.
 
-**History** keeps every analysis. Open the result, see how the agent got there, play it again, or analyse again. In **Our company** you can make people busy and see the advice change.
+**History** keeps every analysis. Open the result, see how the agent got there, play it again, or analyse again. In **Our company** you can make people busy or change the money rules, and see the advice change.
 
 ## How it works
 
@@ -58,7 +58,7 @@ think → use tools → think → ... → check the answer → you decide
 - **Langfuse** records each step, how long it took, the model's cost, and your decision.
 - **Search** in the rules uses meaning and exact words together.
 - **The prediction model** (scikit-learn) learned the chance to win from 600 mock past bids.
-- **Real tenders** often have no numbered requirements and no budget. The agent copies the requirements out of the document, and code checks that the words are really there. Then it plans a team, and a tool works out our price (`TARGET_MARGIN_PCT`).
+- **Real tenders** often have no numbered requirements and no budget. The agent copies the requirements out of the document, and code checks that the words are really there. Then it plans a team, and a tool works out our price.
 - **The checks** are plain code. They compare the answer with what the tools found. A wrong answer goes back to the agent.
 
 The tools only read, calculate and list requirements. They can't send a bid or write to anyone.

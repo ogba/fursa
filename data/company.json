@@ -18,6 +18,7 @@
   "contingency_pct": 5,
   "guarantee_pct": 1,
   "min_margin_pct": 15,
+  "target_margin_pct": 20,
   "delivery_options": [
    {
     "id": "standard",

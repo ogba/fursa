@@ -5,7 +5,7 @@ from contextlib import contextmanager
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main, tracing
+from app import main, setup, tools, tracing
 from app.config import settings
 
 
@@ -80,3 +80,17 @@ def test_langfuse_gets_nested_steps(analyse, monkeypatch):
     assert seen[0] == (0, "agent", "Tender T-101")
     assert (1, "tool", "read_tender") in seen and (1, "guardrail", "check") in seen
     assert tracing.link(run_id).endswith(tracing.trace_id(run_id))
+
+
+def test_you_can_change_the_money_rules(web, analyse):
+    rules = {"overhead_pct": 12, "contingency_pct": 5, "guarantee_pct": 1, "min_margin_pct": 15, "target_margin_pct": 25}
+    assert web.put("/api/company/finance", json=rules).json()["finance"]["target_margin_pct"] == 25
+    team = [tools.RoleMonths(role="Cloud Engineer", people=1, months=3)]
+    assert tools.calculate_profit("T-201", team, 0, 0, "")["margin_pct"] == 25
+    assert web.put("/api/company/finance", json=rules | {"min_margin_pct": 30}).status_code == 422
+    assert web.put("/api/company/finance", json=rules | {"overhead_pct": -1}).status_code == 422
+    web.put("/api/company/finance", json=rules | {"min_margin_pct": 45, "target_margin_pct": 45})
+    run_id = analyse("T-101")
+    assert web.get(f"/api/runs/{run_id}").json()["result"]["decision"] != "bid"
+    setup.main()  # a restart keeps your numbers
+    assert web.get("/api/company").json()["finance"]["min_margin_pct"] == 45
