@@ -37,7 +37,7 @@ export function Walkthrough({ run, tender, events }: { run: Run; tender: Tender;
   return (
     <section
       data-testid="walkthrough"
-      className="flex min-h-[30rem] flex-1 flex-col overflow-hidden rounded-2xl border lg:max-h-[46rem]"
+      className="flex min-h-[28rem] flex-1 flex-col overflow-hidden rounded-2xl border lg:max-h-[46rem]"
       aria-label={t("Walkthrough")}
     >
       <AnimatePresence mode="wait" initial={false}>
@@ -47,7 +47,7 @@ export function Walkthrough({ run, tender, events }: { run: Run; tender: Tender;
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: -slideDistance / 2 }}
           transition={{ duration: 0.2, ease: "easeOut" }}
-          className="grid min-h-0 flex-1 content-center gap-8 px-6 py-8 sm:px-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:content-stretch lg:gap-14 lg:px-14 lg:py-12"
+          className="grid min-h-0 flex-1 content-center gap-8 px-6 py-8 sm:px-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:content-stretch lg:gap-14 lg:px-14 lg:py-2.5"
           aria-live="polite"
         >
           <div className="self-center">
@@ -142,9 +142,11 @@ function SlideFacts({ slide }: { slide: Slide }) {
       return <PartnerList partners={facts} />;
     case "profit":
       return (
-        <div className="grid gap-8">
-          <PriceToProfitChart cost={facts.cost} />
-          {facts.ways.length > 0 && <MarginChart ways={facts.ways} minimum={facts.cost.minimum_margin_pct} />}
+        <div className="grid gap-4">
+          <PriceToProfitChart cost={facts.cost} size="compact" />
+          {facts.ways.length > 0 && (
+            <MarginChart ways={facts.ways} minimum={facts.cost.minimum_margin_pct} size="compact" />
+          )}
         </div>
       );
     case "chance":
@@ -189,7 +191,7 @@ const Recap = ({ slides, open }: { slides: Slide[]; open: (topic: Topic) => void
         <li key={slide.topic}>
           <button
             onClick={() => open(slide.topic)}
-            className="flex w-full items-center gap-3 rounded-md px-3 py-3 text-start outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring"
+            className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-start outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring"
           >
             <Icon className={cn("size-[1.125rem] shrink-0", color)} aria-hidden />
             <span className="min-w-0 flex-1">
