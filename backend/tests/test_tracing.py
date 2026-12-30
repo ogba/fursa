@@ -1,0 +1,201 @@
+"""The Langfuse record: complete, in order, one trace for each run, and without secrets."""
+
+import json
+import threading
+import time
+
+import pytest
+import uvicorn
+from langfuse import Langfuse
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
+from test_live import openai  # noqa: F401 - a fixture
+
+from app.agent import runs
+from app.config import settings
+from app.database import store
+from app.mcp import client as mcp_client
+from app.mcp import server as mcp_server
+from app.tracing import recorder
+
+
+class Record:
+    """Reads what would go to Langfuse."""
+
+    def __init__(self, exporter, client):
+        self.exporter, self.client = exporter, client
+
+    def steps(self) -> list[dict]:
+        self.client.flush()
+        spans = sorted(self.exporter.get_finished_spans(), key=lambda s: s.start_time)
+        names = {s.context.span_id: s.name for s in spans}
+        return [
+            {
+                "name": s.name,
+                "trace": format(s.context.trace_id, "032x"),
+                "inside": names.get(s.parent.span_id) if s.parent else None,
+                **{k.removeprefix("langfuse.observation."): v for k, v in s.attributes.items()},
+            }
+            for s in spans
+        ]
+
+    def named(self, part: str) -> list[dict]:
+        return [s for s in self.steps() if part in s["name"]]
+
+
+@pytest.fixture
+def record(monkeypatch):
+    exporter = InMemorySpanExporter()
+    client = Langfuse(
+        public_key="pk-lf-test",
+        secret_key="sk-lf-test",
+        base_url="http://localhost:1",
+        mask=recorder._clean,
+        tracer_provider=TracerProvider(),
+        span_exporter=exporter,
+    )
+    monkeypatch.setattr(client, "create_score", lambda **_: None)
+    monkeypatch.setattr(recorder, "client", lambda: client)
+    yield Record(exporter, client)
+    Langfuse.shutdown(client)
+    from langfuse._client.resource_manager import LangfuseResourceManager
+
+    LangfuseResourceManager.reset()
+
+
+def numbers(steps: list[dict]) -> list[int]:
+    return [int(s["name"][:2]) for s in steps if s["name"][:2].isdigit()]
+
+
+def test_a_run_reads_from_the_input_to_the_decision(record, analyse):
+    run_id = analyse("T-102")
+    runs.decide(run_id, "approve", "Good")
+    steps = record.steps()
+    assert {s["trace"] for s in steps} == {recorder.trace_id(run_id)}
+    assert numbers(steps) == list(range(1, len(numbers(steps)) + 1))
+    names = [s["name"] for s in steps]
+    assert names[:3] == [
+        "Evaluation · T-102 · Move the property service to the cloud",
+        "01 · Input · request and tender",
+        "02 · Built-in rules → read_tender",
+    ]
+    assert names[-2].endswith("Final recommendation · BID WITH PARTNER")
+    assert names[-1].endswith("Human decision · approved")
+
+
+def test_the_mcp_server_adds_its_steps_below_the_call(record, analyse):
+    analyse("T-102")
+    search, money, chance = record.named("RAG")[0], record.named("Finance")[0], record.named("ML prediction")[0]
+    assert {search["inside"], money["inside"], chance["inside"]} == {"MCP · tools/call"}
+    assert "Tool · read_tender" in record.named("MCP")[0]["inside"]
+    found = json.loads(search["output"])
+    assert all(rule["score"] > 0 and rule["text"] for rule in found.values())
+    assert json.loads(money["input"])["overhead_pct"] and json.loads(chance["output"])["win_probability"] > 0
+
+
+def test_every_word_to_and_from_the_model_is_there(record, openai, analyse):  # noqa: F811
+    analyse("T-101", "live")
+    calls = [s for s in record.steps() if s["type"] == "generation"]
+    assert len(calls) == len(openai.asked)
+    for call, asked in zip(calls, openai.asked, strict=True):
+        sent = json.loads(call["input"])
+        assert (sent["instructions"], sent["input"]) == (
+            asked["instructions"],
+            recorder._without_secrets(asked["input"]),
+        )
+        assert sent["tools"] == asked["tools"]
+        assert json.loads(call["output"])[0]["type"] == "function_call"
+    # The first answer was wrong on purpose
+    assert [s["name"].split(" · ", 2)[2] for s in record.named("Guardrail")] == [
+        "attempt 1 · failed (1)",
+        "attempt 2 · passed",
+    ]
+    assert record.named("AI correction → submit_answer")
+
+
+def test_each_token_is_counted_once(record, openai, analyse):  # noqa: F811
+    analyse("T-101", "live")
+    usage = json.loads(record.named("AI generation")[0]["usage_details"])
+    assert (usage["input"], usage["input_cached_tokens"], sum(usage.values())) == (50, 50, 110)
+
+
+def test_a_stopped_run_stays_one_trace(record, analyse, monkeypatch):
+    real, count = mcp_client.call, []
+
+    def fails_once(name, args, tender_id):
+        count.append(name)
+        if len(count) == 4:
+            raise mcp_client.ServerDown("The MCP server with the tools does not answer.")
+        return real(name, args, tender_id)
+
+    monkeypatch.setattr(mcp_client, "call", fails_once)
+    run_id = analyse("T-101")
+    assert record.named("Evaluation")[0]["level"] == "ERROR"
+    runs.resume(run_id, wait=True)
+    runs.decide(run_id, "look_again", "How can a bidder use a partner?", wait=True)
+    steps = record.steps()
+    parts = [s["name"] for s in steps if s["inside"] is None]
+    assert parts[0].startswith("Evaluation · T-101") and parts[1].startswith("Continued after a stop")
+    assert parts[2].endswith("wants further investigation") and parts[3].startswith("Further investigation")
+    assert {s["trace"] for s in steps} == {recorder.trace_id(run_id)}
+    assert numbers(steps) == list(range(1, len(numbers(steps)) + 1))
+
+
+def test_openai_errors_are_in_the_record(record, openai, analyse):  # noqa: F811
+    openai.status = 500
+    analyse("T-101", "live")
+    call = record.named("AI generation")[0]
+    assert call["level"] == "ERROR" and "error (500)" in call["status_message"]
+
+
+@pytest.mark.parametrize("allowed, hidden", [("demo", True), ("all", False), ("none", True)])
+def test_the_words_of_an_uploaded_tender_stay_out(record, analyse, monkeypatch, allowed, hidden):
+    monkeypatch.setattr(settings(), "trace_content", allowed)
+    text = (
+        "Secret plan\nAn agency\nM1. At least 1 completed project in generative AI.\nWe need the purple bridge soon. "
+        * 2
+    )
+    tender_id = store.add_tender("a.txt", text.encode())
+    analyse(tender_id)
+    everything = json.dumps(record.steps())
+    assert ("purple bridge" not in everything) == hidden
+    assert ("Secret plan" not in everything) == hidden
+    assert record.named("Final recommendation")
+
+
+def test_the_hiding_also_works_over_a_real_connection(record, analyse, monkeypatch):
+    """In memory, both sides share everything. Over HTTP, the server only knows what the call carries."""
+    web = uvicorn.Server(uvicorn.Config(mcp_server.server.streamable_http_app(), port=0, log_level="error"))
+    threading.Thread(target=web.run, daemon=True).start()
+    while not web.started:
+        time.sleep(0.05)
+    port = web.servers[0].sockets[0].getsockname()[1]
+    monkeypatch.setattr(mcp_client, "address", lambda: f"http://127.0.0.1:{port}/mcp")
+    analyse("T-101")
+    assert "margin" in record.named("Finance")[0]["name"]
+    assert "T-101" in json.dumps(record.named("Finance")[0])  # the labels came along
+    record.exporter.clear()
+    text = "Falcon plan\nAn agency\nM1. At least 1 completed project in generative AI.\nContract value: SAR 912,345\nDuration: 6 months\nTeam: 1 AI Engineer\n"
+    analyse(store.add_tender("a.txt", text.encode()))
+    web.should_exit = True
+    assert record.named("Finance")[0]["name"] == "Finance · Standard team"
+    everything = json.dumps(record.steps())
+    assert "912345" not in everything and "0.912345" not in everything and "Falcon" not in everything
+
+
+def test_keys_and_contacts_are_removed():
+    dirty = {
+        "a": ["sk-proj-abcdef123456", "Bearer abcdefgh12345", "postgresql://fursa:pass123@db/x"],
+        "b": "write to omar@agency.gov.sa or +966 50 123 4567, budget 3,600,000 in 2027",
+        "encrypted_content": "gAAAA",
+    }
+    clean = json.dumps(recorder._clean(data=dirty))
+    for secret in ("abcdef", "pass123", "omar@", "123 4567", "gAAAA"):
+        assert secret not in clean
+    assert "budget 3,600,000 in 2027" in clean
+
+
+def test_work_outside_a_run_is_not_recorded(record):
+    with recorder.step("anything", "span") as seen:
+        seen.update(output=1)
+    assert record.steps() == []

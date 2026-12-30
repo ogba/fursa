@@ -14,6 +14,7 @@ from ..database import store
 from ..documents import reader
 from ..prediction import win_model
 from ..rag import rulebook
+from ..tracing import recorder
 
 TenderId = Annotated[str, Field(description="The tender, such as T-101")]
 RequirementId = Annotated[str, Field(description="The requirement, such as M2")]
@@ -193,18 +194,23 @@ def _check_price(tender_id: str, value: float) -> None:
         raise ValueError("This contract value is not in the document. Use 0, and I work out our price.")
 
 
+def _monthly_cost(role: str) -> float:
+    """The average monthly cost of that job in our company."""
+    costs = [e["monthly_cost"] for e in store.company()["employees"] if _same(e["role"], role.rstrip("s"))]
+    if not costs:
+        raise ValueError(
+            f"We have no {role} to take a cost from. If a partner supplies them, leave them out of the team."
+        )
+    return sum(costs) / len(costs)
+
+
 def _team_cost(team: list[RoleMonths]) -> float:
     """People x months x the average monthly cost of that job in our company."""
     if not team:
         raise ValueError("Name the people who do the work.")
     total = 0.0
     for need in team:
-        costs = [e["monthly_cost"] for e in store.company()["employees"] if _same(e["role"], need.role.rstrip("s"))]
-        if not costs:
-            raise ValueError(
-                f"We have no {need.role} to take a cost from. If a partner supplies them, leave them out of the team."
-            )
-        total += sum(costs) / len(costs) * need.people * need.months
+        total += _monthly_cost(need.role) * need.people * need.months
     return total
 
 
@@ -240,7 +246,7 @@ def _cost(
         contract_value = price_for(rules["target_margin_pct"])
     total = fixed + contract_value * (partner_share + guarantee_share)
     margin = (contract_value - total) / contract_value * 100
-    return {
+    result = {
         "delivery_option": option["id"],
         "delivery_name": option["name"],
         "partner_id": partner_id,
@@ -260,6 +266,24 @@ def _cost(
         "good_enough": round(margin, 6) >= rules["min_margin_pct"],
         "lowest_good_price": round(price_for(rules["min_margin_pct"])),
     }
+    assumptions = {
+        "team": [t.model_dump() | {"average_monthly_cost": round(_monthly_cost(t.role))} for t in team],
+        "way_to_deliver": option,
+        "price": "worked out from our target margin" if our_price else "given in the document",
+        "contract_value": round(contract_value),
+        "other_costs": other_costs,
+        "partner_share_pct": partner["share_pct"] if partner else 0,
+        **{k: v for k, v in rules.items() if k.endswith("_pct")},
+    }
+    formula = {
+        "overhead": "overhead % of the team cost",
+        "reserve": "contingency % of team cost + other costs",
+        "partner_and_guarantee": "their % of the contract value",
+        "margin": "(contract value - total cost) / contract value",
+    }
+    title = recorder.titled(f"Finance · {option['name']}", f"margin {result['margin_pct']}%")
+    recorder.note(title, "span", assumptions, result, metadata=formula)
+    return result
 
 
 def calculate_profit(

@@ -11,6 +11,7 @@ from fastembed import SparseTextEmbedding, TextEmbedding
 from qdrant_client import QdrantClient, models
 
 from ..config import settings
+from ..tracing import recorder
 
 
 @cache
@@ -68,8 +69,27 @@ def ready() -> bool:
 
 def search(query: str) -> list[dict]:
     """The best rules for a question."""
+    about = {
+        "collection": settings().qdrant_collection,
+        "search": "hybrid: meaning (dense vectors) and exact words (BM25), 10 candidates each",
+        "embedding_model": settings().embedding_model,
+        "score": "reciprocal rank fusion: it shows the order, not a percentage",
+    }
+    with recorder.step("RAG · hybrid search in the rulebook", "retriever", {"query": query}, metadata=about) as seen:
+        hits = _hits(query)
+        found = [rules()[hit.payload["rule"]] for hit in hits]
+        seen.update(
+            output={  # one field for each rule: Langfuse shows a list of texts without the scores
+                f"{n}. {r['id']}": {"score": round(hit.score, 4), "title": r["title"], "text": r["text"]}
+                for n, (hit, r) in enumerate(zip(hits, found, strict=True), 1)
+            }
+        )
+    return found
+
+
+def _hits(query: str) -> list:
     vector, word = next(iter(dense().embed([query]))).tolist(), next(iter(sparse().query_embed(query)))
-    hits = (
+    return (
         client()
         .query_points(
             settings().qdrant_collection,
@@ -82,4 +102,3 @@ def search(query: str) -> list[dict]:
         )
         .points
     )
-    return [rules()[hit.payload["rule"]] for hit in hits]

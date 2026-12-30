@@ -49,6 +49,17 @@ def _small_rise(cost: dict) -> bool:
     return bool(price) and price <= cost["contract_value"] * (1 + settings().max_price_rise_pct / 100)
 
 
+# What problems() looks at, in words, for the record.
+CHECKED = [
+    "The tender was read and the rulebook was searched.",
+    "Every requirement is answered once, and each answer agrees with the tool results.",
+    "A partner only covers what the tools confirmed.",
+    "Every quote is word for word in a rule that the search found.",
+    "The calculation exists and uses the same partner.",
+    "The decision follows from the requirements, the margin and the ways to deliver.",
+]
+
+
 def problems(requirements: list[dict], book: dict, a: Answer) -> list[str]:
     out: list[str] = []
     wanted, statuses = [r["id"] for r in requirements], [x.status for x in a.requirements]

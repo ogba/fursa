@@ -8,6 +8,7 @@ import httpx2
 from mcp import Client, MCPError
 
 from ..config import settings
+from ..tracing import recorder
 
 HIDDEN = "tender_id"  # the app fills this in, so the agent can only work on the tender you chose
 
@@ -49,8 +50,14 @@ def call(name: str, arguments: dict, tender_id: str) -> dict:
     schema = next(t["input"] for t in tools() if t["name"] == name)
     if HIDDEN in schema["properties"]:
         arguments = arguments | {HIDDEN: tender_id}
-    answer = _ask(lambda client: client.call_tool(name, arguments))
-    text = "\n".join(part.text for part in answer.content if part.type == "text")
+    sent = {"method": "tools/call", "params": {"name": name, "arguments": arguments}}
+    # The MCP library sends the place in the trace along, so the server's own steps appear below this one
+    with recorder.step("MCP · tools/call", "span", sent, metadata={"server": settings().mcp_url}) as seen:
+        answer = _ask(lambda client: client.call_tool(name, arguments))
+        text = "\n".join(part.text for part in answer.content if part.type == "text")
+        seen.update(output={"isError": answer.is_error, "content": text if answer.is_error else json.loads(text)})
+        if answer.is_error:
+            seen.update(level="WARNING", status_message=recorder.safe(text))
     if answer.is_error:
         raise ToolProblem(text.removeprefix(f"Error executing tool {name}: "))
     return json.loads(text)
