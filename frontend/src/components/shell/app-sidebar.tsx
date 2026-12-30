@@ -70,7 +70,7 @@ export function AppSidebar({ page, settings, side }: Props) {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter className="gap-3 p-3 group-data-[collapsible=icon]:hidden">
+      <SidebarFooter className="gap-3 p-3 group-data-[collapsible=icon]:p-2">
         {settings?.langfuse && (
           <a
             href={settings.langfuse}
@@ -84,20 +84,48 @@ export function AppSidebar({ page, settings, side }: Props) {
         <p className="border-t px-1 pt-3 text-xs leading-relaxed text-muted-foreground group-data-[collapsible=icon]:hidden">
           {t("Real tenders are public documents. Our company and the rules are invented for this demo.")}
         </p>
+        <DataRobotLogo />
       </SidebarFooter>
       <SidebarRail />
     </Sidebar>
   );
 }
 
-/** The DataRobot icon as the icon of the app. index.html has the same one for the browser tab. */
+/** The shape of the DataRobot icon. index.html has the same one for the browser tab. */
+const DATAROBOT_SHAPE =
+  "M0 0h4.7v1H0zM4.7 1H7v1H4.7zM0 2h4.7v1H0zM7 3h2.4v1H7zM0 4h7v1H0zM7 5h2.4v1H7zM0 6h4.7v1H0zM4.7 7H7v1H4.7zM0 8h4.7v1H0z";
+
+/** The icon of the app, at the top. */
 const DataRobotMark = () => (
   <svg viewBox="0 0 32 32" className="size-8 shrink-0 group-data-[collapsible=icon]:size-7" aria-hidden>
     <rect width="32" height="32" rx="8" className="fill-primary" />
-    <path
-      transform="translate(7.1 7.45) scale(1.9)"
-      d="M0 0h4.7v1H0zM4.7 1H7v1H4.7zM0 2h4.7v1H0zM7 3h2.4v1H7zM0 4h7v1H0zM7 5h2.4v1H7zM0 6h4.7v1H0zM4.7 7H7v1H4.7zM0 8h4.7v1H0z"
-      className="fill-primary-foreground"
-    />
+    <path transform="translate(7.1 7.45) scale(1.9)" d={DATAROBOT_SHAPE} className="fill-primary-foreground" />
   </svg>
+);
+
+/** The icon in the colours of DataRobot, and the name. When the side bar is closed, only the icon stays. */
+const DataRobotLogo = () => (
+  <div
+    role="img"
+    aria-label="DataRobot"
+    className="flex items-center gap-2.5 px-1 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:px-0"
+  >
+    <svg viewBox="0 0 32 32" className="size-7 shrink-0" aria-hidden>
+      <defs>
+        <linearGradient id="datarobot-colours" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stopColor="#746afc" />
+          <stop offset="0.5" stopColor="#44bffc" />
+          <stop offset="1" stopColor="#81fba5" />
+        </linearGradient>
+      </defs>
+      <rect width="32" height="32" rx="8" fill="#0b0b0b" />
+      <path transform="translate(7.1 7.45) scale(1.9)" d={DATAROBOT_SHAPE} fill="url(#datarobot-colours)" />
+    </svg>
+    {/* The picture has the icon and the name. We only show its end: the name */}
+    <img
+      src="/logos/datarobot.png"
+      alt=""
+      className="h-4 w-[5.1rem] object-cover object-right group-data-[collapsible=icon]:hidden dark:invert"
+    />
+  </div>
 );
