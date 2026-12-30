@@ -5,6 +5,8 @@
 
 The MCP library is async, and our agent runs in a normal thread. So each function here has an
 async part that talks to the server, and _wait_for_server() waits for it.
+
+graph.py calls the tools, and tool_definitions.py shows the list of tools to the AI model.
 """
 
 import asyncio
@@ -50,6 +52,7 @@ def list_tools() -> list[dict]:
 
 
 async def _ask_for_tools():
+    """The async part of list_tools()."""
     async with Client(get_server_address(), read_timeout_seconds=TIMEOUT_SECONDS) as client:
         return await client.list_tools()
 
@@ -58,7 +61,11 @@ async def _ask_for_tools():
 
 
 def call_tool(tool_name: str, arguments: dict, tender_id: str) -> dict:
-    """Call one tool on the MCP server and return its result."""
+    """Call one tool on the MCP server and return its result.
+
+    tool_name and arguments come from the AI model (or the built-in rules). tender_id comes from the app.
+    A wrong input raises a ToolCallError, and a server that is off raises McpServerDown.
+    """
     # Step 1: Add the tender, if this tool needs one
     if _tool_needs_tender_id(tool_name):
         arguments = arguments | {TENDER_ID_INPUT: tender_id}
@@ -71,9 +78,12 @@ def call_tool(tool_name: str, arguments: dict, tender_id: str) -> dict:
         server_answer = _wait_for_server(_send_tool_call(tool_name, arguments))
 
         # Step 3: Read the answer. A result is JSON, and an error is a sentence
-        answer_text = "\n".join(
-            content_part.text for content_part in server_answer.content if content_part.type == "text"
-        )
+        text_parts = []
+        for content_part in server_answer.content:
+            if content_part.type == "text":
+                text_parts.append(content_part.text)
+        answer_text = "\n".join(text_parts)
+
         if server_answer.is_error:
             trace_step.update(output={"isError": True, "content": answer_text})
             trace_step.update(level="WARNING", status_message=privacy.clean_text(answer_text))
@@ -81,17 +91,20 @@ def call_tool(tool_name: str, arguments: dict, tender_id: str) -> dict:
             result = json.loads(answer_text)
             trace_step.update(output={"isError": False, "content": result})
 
+    # Step 4: Give the error to the agent, without the words that the library puts in front of it
     if server_answer.is_error:
         raise ToolCallError(answer_text.removeprefix(f"Error executing tool {tool_name}: "))
     return result
 
 
 async def _send_tool_call(tool_name: str, arguments: dict):
+    """The async part of call_tool()."""
     async with Client(get_server_address(), read_timeout_seconds=TIMEOUT_SECONDS) as client:
         return await client.call_tool(tool_name, arguments)
 
 
 def _tool_needs_tender_id(tool_name: str) -> bool:
+    """search_rules, for example, works without a tender."""
     for tool in list_tools():
         if tool["name"] == tool_name:
             return TENDER_ID_INPUT in tool["input"]["properties"]

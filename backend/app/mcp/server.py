@@ -25,6 +25,8 @@ def with_clear_errors(tool: Callable) -> Callable:
 
     For safety, the MCP library hides the text of every error except a ToolError. Our tools use
     ValueError for wrong input, so we translate it here. All other errors stay hidden.
+
+    This is a function that gets a function and returns a new one: the same tool, with a try around it.
     """
 
     @wraps(tool)  # keeps the name, the description and the input types: the library reads them
@@ -69,6 +71,7 @@ server.add_tool(with_clear_errors(tools.predict_win_chance))
 
 
 def main() -> None:
+    """Start the server. Docker runs this in the container "mcp"."""
     # Load the models before the first call, so the first call is fast
     rulebook.get_meaning_model()
     rulebook.get_exact_words_model()

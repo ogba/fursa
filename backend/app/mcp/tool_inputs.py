@@ -2,6 +2,8 @@
 
 The MCP library turns these types into a JSON schema, and the schema goes to the AI model.
 So the AI model reads every description here. Changing one changes how the agent behaves.
+
+Annotated[str, Field(...)] means: a text, with a description for the model.
 """
 
 from typing import Annotated
@@ -24,10 +26,12 @@ RequirementQuotes = Annotated[
 ]
 
 
+# Example: {"role": "AI Engineer", "people": 2}. (No text in quotes here: the AI model would read it)
 class RoleCount(BaseModel):
     role: str
     people: int = Field(description="Number of people")
 
 
+# The same two fields, and also the months: {"role": "AI Engineer", "people": 2, "months": 6}
 class RoleMonths(RoleCount):
     months: float
