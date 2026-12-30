@@ -141,27 +141,25 @@ export function found(name: string, r: any): { text: string; ok: boolean } {
   return { text: "", ok: true };
 }
 
-/** The main reason, written from the numbers. A model writes its own summary, so we show that one as it is. */
-export function summary(run: { mode: string; result: any }, unmet: string[]): string {
-  const r = run.result,
-    c = r.cost;
-  if (run.mode === "live") return r.summary;
-  const margin = c
-    ? t("The expected margin is {margin}, and our minimum is {minimum}.", {
-        margin: pct(c.margin_pct),
-        minimum: pct(c.minimum_margin_pct),
-      })
-    : "";
-  if (r.decision === "bid") return `${t("We meet every requirement.")} ${margin}`;
-  if (r.decision === "bid_with_partner")
-    return `${t("{name} covers what we lack.", { name: r.partner?.name ?? "" })} ${margin}`;
-  if (r.decision === "raise_price")
-    return `${t("We have the skills, but the profit is too low.")} ${margin} ${t("The price must be at least {price}.", { price: sar(c?.lowest_good_price ?? 0) })}`;
-  if (r.decision === "ask_first")
-    return t("The document does not say enough. We can't check our ability or the cost yet.");
-  return unmet.length
-    ? t("We don't meet {ids}, and it is mandatory. No partner may cover it. The agency would exclude our offer.", {
-        ids: list(unmet),
-      })
-    : `${t("No way of doing this work makes enough profit.")} ${margin}`;
+/** The main reason in one short sentence. It comes from the facts, not from the AI model. */
+export function reason(r: any): string {
+  const unmet = r.requirements.filter((x: any) => x.status === "not_met").map((x: any) => x.id);
+  switch (r.decision as Decision) {
+    case "bid":
+      return t("We meet every requirement, and the work earns enough.");
+    case "bid_with_partner":
+      return t("{name} covers what we lack, and the work earns enough.", { name: r.partner?.name ?? "" });
+    case "raise_price":
+      return t("We have the skills, but the profit is too low.");
+    case "ask_first":
+      return t("The document leaves important questions open.");
+    case "no_bid":
+      if (unmet.length) return t("We don't meet {ids}, and it is mandatory.", { ids: list(unmet) });
+      return r.cost?.profit < 0
+        ? t("We would lose money at this price.")
+        : t("The work earns too little at this price.");
+  }
 }
+
+/** One line for each sentence, so a long summary is easy to read. "SAR 2.2 million" stays in one piece. */
+export const sentences = (text: string) => text.split(/(?<=[.!?؟])\s+(?=[A-Z\u0600-\u06FF])/);

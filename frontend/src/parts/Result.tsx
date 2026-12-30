@@ -1,8 +1,9 @@
 /** The full result of one analysis. */
+import { CircleCheck, CircleHelp, CircleX } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Run, Step, Tender } from "../lib/api";
 import Decide from "./Decide";
-import { both, getLang, num, pct, sar, t, tx } from "../lib/i18n";
+import { both, getLang, list, num, pct, sar, t, tx } from "../lib/i18n";
 import { Answer, Verdict } from "./ui";
 import * as words from "../lib/words";
 
@@ -25,40 +26,34 @@ export default function Result({ run, tender, steps, setRun, openAt }: Props) {
   );
 }
 
+/** The advice, from the most important fact to the details: the decision, what it rests on, the money, the words. */
 function Advice({ run }: { run: Run }) {
-  const { decision, requirements, cost, win_chance: win } = run.result;
-  const unmet = requirements.filter((x: any) => x.status === "not_met").map((x: any) => x.id);
+  const { decision, cost, summary } = run.result;
   return (
-    <section className={`card answer ${decision}`}>
-      <small>{t("The agent's advice")}</small>
-      <h2>
-        <Verdict is={decision} />
-      </h2>
-      <p className="lead">
-        <bdi>{words.summary(run, unmet)}</bdi>
-      </p>
-      {(cost || win) && (
-        <dl className="numbers">
-          {cost && (
-            <>
-              <Figure name={cost.our_price ? t("Our price, estimated") : t("Contract value")}>
-                {sar(cost.contract_value)}
-              </Figure>
-              <Figure name={t("Our total cost")}>{sar(cost.total_cost)}</Figure>
-              <Figure name={t("Margin")}>
-                {pct(cost.margin_pct)} <small>{t("minimum {n}", { n: pct(cost.minimum_margin_pct) })}</small>
-              </Figure>
-            </>
-          )}
-          {win && (
-            <Figure name={t("Chance to win")}>
-              {pct(win.win_chance_pct)} <small>{t("from {n} mock bids", { n: parseInt(win.learned_from) })}</small>
-            </Figure>
-          )}
-        </dl>
+    <section className={`answer ${decision}`}>
+      <header>
+        <p>{t("The agent's advice")}</p>
+        <h2>
+          <Verdict is={decision} />
+        </h2>
+        <p className="reason">{words.reason(run.result)}</p>
+      </header>
+      <Checks result={run.result} />
+      {cost && <Sum cost={cost} />}
+      {run.mode === "live" && (
+        <div className="explain">
+          <h3>{t("In the agent's words")}</h3>
+          <ul className="bullets">
+            {words.sentences(summary).map((sentence) => (
+              <li key={sentence}>
+                <bdi>{sentence}</bdi>
+              </li>
+            ))}
+          </ul>
+        </div>
       )}
       {run.previous?.decision && (
-        <p className="quiet before">
+        <p className="before">
           {t("Last time the advice was:")}{" "}
           <a href={`#/runs/${run.previous.id}/result`}>{words.decision(run.previous.decision)}</a>
         </p>
@@ -67,12 +62,113 @@ function Advice({ run }: { run: Run }) {
   );
 }
 
-const Figure = ({ name, children }: { name: string; children: ReactNode }) => (
-  <div>
-    <dt>{name}</dt>
-    <dd>{children}</dd>
-  </div>
-);
+/** What the advice rests on: the requirements, the margin and the chance to win. */
+function Checks({ result }: { result: any }) {
+  const { requirements, cost, win_chance: win } = result;
+  const ids = (status: string) => requirements.filter((x: any) => x.status === status).map((x: any) => x.id);
+  const missing = ids("not_met"),
+    unclear = ids("unclear"),
+    byPartner = ids("met_by_partner");
+  const covered = requirements.length - missing.length - unclear.length;
+  return (
+    <dl className="checks">
+      <Check
+        name={t("Requirements")}
+        value={requirements.length ? t("{n} of {all}", { n: covered, all: requirements.length }) : "0"}
+        tone={missing.length ? "bad" : unclear.length || !requirements.length ? "warn" : "good"}
+      >
+        {!requirements.length && t("None found in the document")}
+        {missing.length > 0 && t("We don't meet {ids}", { ids: list(missing) })}
+        {!missing.length && unclear.length > 0 && t("Not clear: {ids}", { ids: list(unclear) })}
+        {!missing.length &&
+          !unclear.length &&
+          byPartner.length > 0 &&
+          t("With a partner for {ids}", { ids: list(byPartner) })}
+        {covered > 0 && covered === requirements.length && !byPartner.length && t("We meet all of them")}
+      </Check>
+      {cost && (
+        <Check
+          name={t("Margin")}
+          value={pct(cost.margin_pct)}
+          tone={cost.good_enough ? "good" : "bad"}
+          meter={{ value: cost.margin_pct, of: 50, line: cost.minimum_margin_pct }}
+        >
+          {cost.good_enough
+            ? t("Above our minimum of {n}", { n: pct(cost.minimum_margin_pct) })
+            : t("Below our minimum of {n}", { n: pct(cost.minimum_margin_pct) })}
+        </Check>
+      )}
+      {win && (
+        <Check name={t("Chance to win")} value={pct(win.win_chance_pct)} meter={{ value: win.win_chance_pct, of: 100 }}>
+          {t("Estimate from {n} mock bids", { n: parseInt(win.learned_from) })}
+        </Check>
+      )}
+    </dl>
+  );
+}
+
+const MARKS = { good: CircleCheck, bad: CircleX, warn: CircleHelp };
+
+/** One fact: its name, a big value, a small bar with the minimum on it, and what it means. */
+function Check(props: {
+  name: string;
+  value: string;
+  tone?: keyof typeof MARKS;
+  meter?: { value: number; of: number; line?: number };
+  children: ReactNode;
+}) {
+  const { name, value, tone, meter, children } = props;
+  const Mark = tone && MARKS[tone];
+  const share = (n: number) => `${Math.max(0, Math.min(100, (n / (meter?.of ?? 100)) * 100))}%`;
+  return (
+    <div className={tone && `is-${tone}`}>
+      <dt>{name}</dt>
+      <dd>
+        <span className="value">
+          {value} {Mark && <Mark size={22} aria-hidden />}
+        </span>
+        {meter && (
+          <span className="meter" aria-hidden>
+            <span style={{ inlineSize: share(meter.value) }} />
+            {meter.line !== undefined && <i style={{ insetInlineStart: share(meter.line) }} />}
+          </span>
+        )}
+        <small>{children}</small>
+      </dd>
+    </div>
+  );
+}
+
+/** The price, less our cost, is the profit. If that is too little: the price we would need. */
+function Sum({ cost }: { cost: any }) {
+  const rise = Math.round((cost.lowest_good_price / cost.contract_value - 1) * 1000) / 10;
+  return (
+    <div className="sum-up">
+      <dl>
+        <div>
+          <dt>{cost.our_price ? t("Our price, estimated") : t("Contract value")}</dt>
+          <dd>{sar(cost.contract_value)}</dd>
+        </div>
+        <span aria-hidden>−</span>
+        <div>
+          <dt>{t("Our total cost")}</dt>
+          <dd>{sar(cost.total_cost)}</dd>
+        </div>
+        <span aria-hidden>=</span>
+        <div className={cost.good_enough ? "is-good" : "is-bad"}>
+          <dt>{cost.profit < 0 ? t("Loss") : t("Profit")}</dt>
+          <dd>{sar(Math.abs(cost.profit))}</dd>
+        </div>
+      </dl>
+      {!cost.good_enough && cost.lowest_good_price > 0 && (
+        <p>
+          {t("For a margin of {n}, the price must be", { n: pct(cost.minimum_margin_pct) })}{" "}
+          <b>{sar(cost.lowest_good_price)}</b> <span>({t("{n} higher", { n: pct(rise) })})</span>
+        </p>
+      )}
+    </div>
+  );
+}
 
 function Requirements({ run, tender, steps, openAt }: { run: Run; tender: Tender; steps: Step[]; openAt: OpenAt }) {
   const needs: Tender["requirements"] = run.result.needs ?? tender.requirements;
