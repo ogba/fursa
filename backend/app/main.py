@@ -7,17 +7,6 @@ It does three things:
     3. serves the screens themselves (the built frontend)
 
 Docker starts it with:   uvicorn app.main:app
-
-The journey of one evaluation, and the file for each part:
-
-    API request          api/runs.py
-    -> agent state       agent/evaluation_manager.py and agent/state.py
-    -> ask OpenAI        agent/graph.py and agent/openai_model.py
-    -> run the tool      mcp/client.py -> mcp/server.py -> mcp/tools.py
-    -> save evidence     agent/tool_evidence.py
-    -> check the answer  agent/guardrails.py
-    -> manager decides   agent/graph.py (it waits) and api/runs.py (the decision arrives)
-    -> save the result   database/evaluation_store.py
 """
 
 import logging

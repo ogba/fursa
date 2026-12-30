@@ -48,9 +48,7 @@ def main() -> None:
 
     # Step 3: The prediction model
     trained_model = win_model.get_trained_model()
-    number_of_bids = trained_model.number_of_bids
-    score = trained_model.score_on_unseen_bids
-    print(f"  The prediction model learned from {number_of_bids} mock bids (score {score} of 1)", flush=True)
+    print(f"  The prediction model learned from {trained_model.number_of_bids} mock bids", flush=True)
     print("  Everything is ready", flush=True)
 
 

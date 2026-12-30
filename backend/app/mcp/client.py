@@ -86,7 +86,7 @@ def call_tool(tool_name: str, arguments: dict, tender_id: str) -> dict:
             trace_step.update(
                 output={"isError": True, "content": answer_text},
                 level="WARNING",
-                status_message=privacy.clean_text(answer_text),
+                status_message=privacy.clean_for_langfuse(data=answer_text),
             )
         else:
             result = json.loads(answer_text)

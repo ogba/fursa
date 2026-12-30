@@ -169,7 +169,7 @@ def open_tool_call(evaluation_id: str, tool_call_id: str, tool_name: str, reason
 
 def add_warning(trace_step, message: str) -> None:
     """Mark a step yellow in Langfuse, with a message."""
-    trace_step.update(level="WARNING", status_message=privacy.clean_text(message))
+    trace_step.update(level="WARNING", status_message=privacy.clean_for_langfuse(data=message))
 
 
 def record_guardrails(state: dict, requirements: list[dict], submitted_answer: dict, problems: list[str]) -> None:

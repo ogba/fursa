@@ -10,7 +10,6 @@ A tender id that does not exist gives a ValueError. The API turns it into the an
 """
 
 import json
-from collections.abc import Callable
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -97,9 +96,7 @@ def save_noted_requirements(tender_id: str, quotes: list[str]) -> list[dict]:
         return get_requirements(tender_record.data)
 
 
-def add_uploaded_tender(
-    file_name: str, content: bytes, read_tender_card_with_ai: Callable[[str], dict] | None = None
-) -> str:
+def add_uploaded_tender(file_name: str, content: bytes, card_from_ai: dict | None = None) -> str:
     """Save an uploaded file as a new tender, and return its id, such as "MY-1".
 
     The "card" is the title, the agency and the dates that the screen shows. The agent does not
@@ -111,8 +108,7 @@ def add_uploaded_tender(
 
     # Step 2: Find the details for the screen
     tender_card = tender_details.guess_tender_card(file_title, document_text)
-    if read_tender_card_with_ai:
-        card_from_ai = read_tender_card_with_ai(document_text)
+    if card_from_ai:
         confirmed_details = tender_details.keep_confirmed_details(card_from_ai, document_text)
         tender_card = tender_card | confirmed_details  # the confirmed details replace the guesses
     contract_terms = tender_details.find_contract_terms(document_text)

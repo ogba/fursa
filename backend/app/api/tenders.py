@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, Response
 from ..agent import card_reader
 from ..config import settings
 from ..database import tender_store
+from ..documents import file_reader
 from .runs import list_evaluation_summaries
 
 router = APIRouter()
@@ -48,14 +49,13 @@ def upload_tender(file: UploadFile) -> dict:
     file_name = file_name[-120:]  # keep the end of a long name, because the end says .pdf or .txt
     file_content = file.file.read()
 
-    # Step 2: With an OpenAI key, the AI model may read the title and the dates. We hand over the function
-    read_tender_card_with_ai = None
-    if settings().openai_key_is_set:
-        read_tender_card_with_ai = card_reader.read_tender_card
-
-    # Step 3: Save the tender. A file that we can't read gives a ValueError with a clear sentence
+    # Step 2: Save the tender. A file that we can't read gives a ValueError with a clear sentence
     try:
-        tender_id = tender_store.add_uploaded_tender(file_name, file_content, read_tender_card_with_ai)
+        card_from_ai = {}
+        if settings().openai_key_is_set:  # then the AI model reads the title and the dates
+            _, document_text = file_reader.read_tender_file(file_name, file_content)
+            card_from_ai = card_reader.read_tender_card(document_text)
+        tender_id = tender_store.add_uploaded_tender(file_name, file_content, card_from_ai)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
     return {"id": tender_id}

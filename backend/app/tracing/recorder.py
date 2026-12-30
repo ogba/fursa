@@ -12,12 +12,6 @@ One evaluation is one trace. A trace has steps, and a step can have smaller step
       15 · Final recommendation · BID WITH PARTNER
     16 · Human decision · approved
 
-How the other files use it:
-
-    with recorder.record_step("Tool · read_tender", "tool", arguments) as trace_step:
-        result = ...
-        trace_step.update(output=result)
-
 The words of Langfuse: a "trace" is one whole evaluation, and an "observation" is one step in it.
 A @contextmanager is a function for "with": the part before yield runs first, the part after it at the end.
 
@@ -169,7 +163,7 @@ def _describe_error(error: Exception) -> str:
     """Our own errors are written for people. The text of any other error could hold something private."""
     is_our_error = type(error).__module__.startswith("app.")
     if is_our_error:
-        return privacy.clean_text(str(error))
+        return privacy.clean_for_langfuse(data=str(error))
     return type(error).__name__
 
 
@@ -210,7 +204,7 @@ def save_score(evaluation_id: str, name: str, value: str, comment: str) -> None:
         return
     cleaned_comment = None
     if comment:
-        cleaned_comment = privacy.clean_text(comment)
+        cleaned_comment = privacy.clean_for_langfuse(data=comment)
     langfuse_client().create_score(
         trace_id=trace_id_for(evaluation_id),
         name=name,

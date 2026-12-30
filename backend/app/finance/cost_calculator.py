@@ -15,8 +15,6 @@ the arithmetic. The same input always gives the same result.
     margin       = profit / price
 
 The percentages are the "money rules" on the company page. They live in the database.
-
-The tools calculate_profit and compare_ways_to_deliver (mcp/tools.py) use calculate_cost().
 """
 
 from ..database import company_store, tender_store

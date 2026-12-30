@@ -1,11 +1,6 @@
 """Evaluations: start the agent, follow it live, decide, and look back.
 
 The addresses and the JSON keep the short word "run", because the screens use them.
-
-    POST /api/runs                 start the agent     -> evaluation_manager.start_evaluation()
-    GET  /api/runs/{id}/events     follow it live      -> stream_events() in this file
-    POST /api/runs/{id}/decide     approve or reject   -> evaluation_manager.apply_manager_decision()
-    POST /api/runs/{id}/continue   go on after a stop  -> evaluation_manager.continue_evaluation()
 """
 
 import asyncio

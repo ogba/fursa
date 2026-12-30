@@ -13,8 +13,6 @@ Qdrant is the vector database. It runs both searches and joins the two lists.
 
     at startup:       data/rules.json -> build_index() -> Qdrant
     during the work:  question -> search_rulebook() -> the best 3 rules
-
-setup.py builds the index. The tool search_rules (mcp/tools.py) searches in it.
 """
 
 import json

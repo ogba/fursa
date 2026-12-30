@@ -9,8 +9,6 @@ Two rules:
 How does the second rule reach every place? An evaluation can put a "hide" label on its work
 (see record_evaluation in recorder.py). The label is OpenTelemetry "baggage": a small note that travels
 with the work, also over the network to the MCP server.
-
-Langfuse calls clean_for_langfuse() for everything it records, so no other file has to remember these rules.
 """
 
 import re
@@ -52,18 +50,12 @@ def content_is_hidden() -> bool:
 def clean_for_langfuse(*, data, **_):
     """Langfuse calls this for every input, output and metadata, before it leaves the app.
 
+    It does not clean names and status messages, so we call this ourselves for those.
     Langfuse decides the shape of this function: the value comes as data=..., and we ignore the rest (**_).
     """
     if content_is_hidden():
         return hide_content(data)
     return remove_secrets(data)
-
-
-def clean_text(text: str) -> str:
-    """For names and status messages. Langfuse does not clean those itself, so we do it."""
-    if content_is_hidden():
-        return "[hidden]"
-    return remove_secrets(text)
 
 
 def remove_secrets(data):

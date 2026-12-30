@@ -34,8 +34,6 @@ def create_evaluation(tender_id: str, execution_mode: str) -> str:
                 tender_id=tender_id,
                 analysis_number=last_analysis_number + 1,
                 execution_mode=execution_mode,
-                token_usage={},
-                manager_decisions=[],
             )
         )
     return evaluation_id
