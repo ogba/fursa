@@ -60,6 +60,7 @@
   {
    "ref": "261139002763",
    "title_en": "Build and run an innovation platform",
+   "agency_en": "Martyrs, Wounded, Prisoners and Missing Persons Fund",
    "decision": "approved",
    "note": "Good fit. Start the proposal.",
    "document": "SIMULATED FOR THIS DEMO. Written by the demo team. Not issued or approved by the agency.\n\nMandatory requirements\nM1. The bidder must hold a valid Commercial Registration and Nitaqat Certificate.\nM2. At least 1 Project Manager and 2 Software Engineers must be available at the start.\nM3. At least 1 completed project in software development.\n\nBusiness assumptions\nContract value: SAR 2,800,000\nDuration: 10 months\nTeam: 1 Project Manager, 2 Software Engineers, 1 UX Designer, 1 Business Analyst\nOther costs: SAR 300,000\n"
@@ -67,6 +68,7 @@
   {
    "ref": "261139004689",
    "title_en": "Run and maintain business intelligence platforms",
+   "agency_en": "Holy Makkah Municipality",
    "decision": "rejected",
    "note": "The profit is fine, but we want this team free for a larger project.",
    "document": "SIMULATED FOR THIS DEMO. Written by the demo team. Not issued or approved by the agency.\n\nMandatory requirements\nM1. The bidder must hold a valid Commercial Registration and Nitaqat Certificate.\nM2. At least 2 BI Analysts must be available at the start.\nM3. At least 1 completed project in business intelligence.\n\nBusiness assumptions\nContract value: SAR 1,500,000\nDuration: 12 months\nTeam: 2 BI Analysts, 1 Data Engineer\nOther costs: SAR 120,000\n"
@@ -74,6 +76,7 @@
   {
    "ref": "261139011571",
    "title_en": "Improve data management, classification and quality",
+   "agency_en": "Ministry of Hajj and Umrah",
    "decision": "pending",
    "note": "",
    "document": "SIMULATED FOR THIS DEMO. Written by the demo team. Not issued or approved by the agency.\n\nMandatory requirements\nM1. The bidder must hold a valid Commercial Registration and Nitaqat Certificate.\nM2. The bidder must hold a valid ISO 9001 certificate.\nM3. At least 1 Project Manager and 2 Data Engineers must be available at the start.\nM4. At least 1 completed project in data governance.\n\nBusiness assumptions\nContract value: SAR 2,600,000\nDuration: 11 months\nTeam: 1 Project Manager, 2 Data Engineers, 1 Data Scientist\nOther costs: SAR 220,000\n"
