@@ -1,5 +1,7 @@
 """The whole agent: every story, the person's decision, and stopping in the middle."""
 
+import json
+
 import pytest
 from fastapi import HTTPException
 
@@ -39,9 +41,12 @@ def test_a_change_in_the_company_changes_the_advice(analyse):
 
 
 def test_your_own_file(analyse):
-    text = (agent.settings().data_dir / "example-tender.txt").read_text()
-    tender_id = store.add_tender(store.read_file("example.txt", text.encode()))
-    assert store.tender(tender_id)["value"] == 2_200_000
+    content = (agent.settings().data_dir / "documents" / "example-tender.pdf").read_bytes()
+    tender_id = store.add_tender("example.pdf", content)
+    tender = store.tender(tender_id)
+    assert (tender["title"], tender["agency"]) == ("Question assistant for hospital staff", "Nakheel Health Group")
+    assert (tender["value"], tender["closing"]) == (2_200_000, "2027-03-14")
+    assert store.file(tender_id).content == content
     assert load(analyse(tender_id)).result["decision"] == "bid"
 
 
@@ -50,7 +55,7 @@ def test_your_own_file(analyse):
     "A tender\nAn agency\nM1. At least 1 completed project in generative AI.\nThe price will be agreed later. We need it very soon.",
     "A tender\nAn agency\nM1. At least 1 completed project in generative AI.\nContract value: SAR 900,000\nDuration: 6 months\nTeam: 2 Drone Pilots\n"])
 def test_a_file_without_enough_details_leads_to_questions(analyse, text):
-    run = load(analyse(store.add_tender(text)))
+    run = load(analyse(store.add_tender("a.txt", text.encode())))
     assert (run.status, run.result["decision"]) == ("waiting", "ask_first"), run.error
     assert run.result["questions"]
 
@@ -100,3 +105,15 @@ def test_a_restart_marks_working_runs_as_stopped():
     assert load(run_id).status == "stopped"
     runs.resume(run_id, wait=True)
     assert load(run_id).status == "waiting"
+
+
+def test_the_agent_reads_what_is_in_the_file():
+    """Our list and the PDF files must say the same, also when a sentence takes two lines."""
+    for t in json.loads((agent.settings().data_dir / "tenders.json").read_text()):
+        if t.get("example"):
+            continue
+        saved = store.tender(t["id"])
+        assert [r["text"] for r in store.requirements(saved)] == t["requirements"]
+        terms = store.contract(saved["document"])
+        assert (terms["value"], terms["months"], terms["team"]) == (t["value"], t["months"], t["team"])
+        assert all(r["page"] > 1 for r in store.requirements(saved))

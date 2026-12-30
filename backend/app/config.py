@@ -46,6 +46,9 @@ class Settings(BaseSettings):
     embedding_model: str = "sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2"
     search_results: int = 3
 
+    # Our own price, when a tender gives no budget
+    target_margin_pct: float = 20
+
     # Your own files
     max_file_mb: float = 5
 
@@ -54,6 +57,7 @@ class Settings(BaseSettings):
     qdrant_url: str = "http://localhost:6333"
     qdrant_collection: str = "mock_rules"
     data_dir: Path = ROOT / "data"
+    try_dir: Path = ROOT / "tenders-to-upload"  # real files, ready to upload
     state_dir: Path = ROOT / "state"
     frontend_dir: Path = ROOT / "frontend" / "dist"
 

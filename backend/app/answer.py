@@ -48,6 +48,9 @@ def problems(requirements: list[dict], book: dict, a: Answer) -> list[str]:
     used = {entry["tool"] for entry in book["log"]}
     out += [f"Not done yet: {tool}." for tool in ("read_tender", "search_rules") if tool not in used]
 
+    if not wanted and a.decision != "ask_first":
+        out.append("First list the requirements with note_requirements.")
+
     # Every requirement is answered once, and the answer matches the tool results.
     if sorted(x.id for x in a.requirements) != sorted(wanted):
         out.append(f"Answer each of these once: {', '.join(wanted)}.")
