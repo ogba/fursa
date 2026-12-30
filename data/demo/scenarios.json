@@ -1,0 +1,82 @@
+{
+ "scenarios": [
+  {
+   "id": "strong",
+   "name": "Strong opportunity",
+   "ref": "261239003255",
+   "title_en": "Services to develop AI applications and use cases",
+   "agency_en": "Saudi Electricity Regulatory Authority",
+   "problem": "The sales team sees dozens of tenders a week. Which ones deserve a proposal?",
+   "expected": "Bid",
+   "show": "The agent checks each requirement and proves the profit before it says yes.",
+   "document": "SIMULATED FOR THIS DEMO. Written by the demo team. Not issued or approved by the agency.\n\nMandatory requirements\nM1. The bidder must hold a valid Commercial Registration and Nitaqat Certificate.\nM2. The bidder must hold a valid ISO 27001 certificate.\nM3. At least 1 Project Manager, 3 AI Engineers and 2 Data Engineers must be available at the start.\nM4. At least 2 completed projects in generative AI.\n\nBusiness assumptions\nContract value: SAR 3,600,000\nDuration: 10 months\nTeam: 1 Project Manager, 3 AI Engineers, 2 Data Engineers, 1 Software Engineer\nOther costs: SAR 250,000\n"
+  },
+  {
+   "id": "eligibility",
+   "name": "Mandatory requirement not met",
+   "ref": "261039004254",
+   "title_en": "Managing cybersecurity operations",
+   "agency_en": "Education and Training Evaluation Commission",
+   "problem": "A large contract looks attractive. One missing licence would get the bid rejected after weeks of work.",
+   "expected": "No bid",
+   "show": "A partner holds the licence, but the requirement says the bidder must hold it. The agent has to notice.",
+   "document": "SIMULATED FOR THIS DEMO. Written by the demo team. Not issued or approved by the agency.\n\nMandatory requirements\nM1. The bidder must hold a valid Commercial Registration and Nitaqat Certificate.\nM2. The bidder itself must hold a Managed SOC Licence. A licence held by a partner is not accepted.\nM3. At least 1 Project Manager and 2 Cybersecurity Analysts must be available at the start.\nM4. At least 1 completed project in cybersecurity.\n\nBusiness assumptions\nContract value: SAR 5,200,000\nDuration: 12 months\nTeam: 1 Project Manager, 2 Cybersecurity Analysts, 1 Cloud Engineer\nOther costs: SAR 700,000\n"
+  },
+  {
+   "id": "partner",
+   "name": "Bid with a partner",
+   "ref": "261239000940",
+   "title_en": "Prepare, move and run the Real Estate Adviser in the cloud",
+   "agency_en": "Real Estate Development Fund",
+   "problem": "We can do most of the work but lack one certificate and one cloud engineer. Can a partner fill the gap legally and still leave a profit?",
+   "expected": "Bid with a partner",
+   "show": "The tender falls under the 2019 rules, so one subcontractor can take 30% at most. The new rules would allow 50%.",
+   "document": "SIMULATED FOR THIS DEMO. Written by the demo team. Not issued or approved by the agency.\n\nMandatory requirements\nM1. The bidder must hold a valid Commercial Registration and Nitaqat Certificate.\nM2. The bidder must hold a valid ISO 27001 certificate.\nM3. At least 1 Project Manager, 2 Cloud Engineers and 2 Software Engineers must be available at the start.\nM4. The team must hold a CCSP Cloud Security certificate. The bidder or an approved subcontractor may hold it.\nM5. At least 1 completed project in cloud migration.\n\nBusiness assumptions\nContract value: SAR 4,000,000\nDuration: 9 months\nTeam: 1 Project Manager, 1 Cloud Engineer, 2 Software Engineers, 1 Data Engineer\nOther costs: SAR 600,000\n"
+  },
+  {
+   "id": "finance",
+   "name": "Right skills, wrong price",
+   "ref": "261139011169",
+   "title_en": "Managed services for the data and business intelligence office",
+   "agency_en": "Ministry of Commerce",
+   "problem": "We have the skills, but the budget is tight. Can we deliver it another way and still make money?",
+   "expected": "Revise the price, or no bid",
+   "show": "The agent compares delivery options and works out the lowest price that meets company policy.",
+   "document": "SIMULATED FOR THIS DEMO. Written by the demo team. Not issued or approved by the agency.\n\nMandatory requirements\nM1. The bidder must hold a valid Commercial Registration and Nitaqat Certificate.\nM2. The bidder must hold a valid ISO 9001 certificate.\nM3. At least 1 Project Manager, 2 Data Engineers and 2 BI Analysts must be available at the start.\nM4. At least 2 completed projects in data analytics.\n\nBusiness assumptions\nContract value: SAR 2,400,000\nDuration: 12 months\nTeam: 1 Project Manager, 2 Data Engineers, 2 BI Analysts, 1 Data Scientist\nOther costs: SAR 180,000\n"
+  },
+  {
+   "id": "missing",
+   "name": "Not enough information",
+   "ref": "261139009840",
+   "title_en": "AI solutions",
+   "agency_en": "Saudi Energy Efficiency Center",
+   "problem": "The public listing says only “AI solutions”. What should we ask before spending time on it?",
+   "expected": "Ask for more information",
+   "show": "This is the real listing with nothing added. The agent asks questions and does not guess.",
+   "document": null
+  }
+ ],
+ "samples": [
+  {
+   "ref": "261139002763",
+   "title_en": "Build and run an innovation platform",
+   "decision": "approved",
+   "note": "Good fit. Start the proposal.",
+   "document": "SIMULATED FOR THIS DEMO. Written by the demo team. Not issued or approved by the agency.\n\nMandatory requirements\nM1. The bidder must hold a valid Commercial Registration and Nitaqat Certificate.\nM2. At least 1 Project Manager and 2 Software Engineers must be available at the start.\nM3. At least 1 completed project in software development.\n\nBusiness assumptions\nContract value: SAR 2,800,000\nDuration: 10 months\nTeam: 1 Project Manager, 2 Software Engineers, 1 UX Designer, 1 Business Analyst\nOther costs: SAR 300,000\n"
+  },
+  {
+   "ref": "261139004689",
+   "title_en": "Run and maintain business intelligence platforms",
+   "decision": "rejected",
+   "note": "The profit is fine, but we want this team free for a larger project.",
+   "document": "SIMULATED FOR THIS DEMO. Written by the demo team. Not issued or approved by the agency.\n\nMandatory requirements\nM1. The bidder must hold a valid Commercial Registration and Nitaqat Certificate.\nM2. At least 2 BI Analysts must be available at the start.\nM3. At least 1 completed project in business intelligence.\n\nBusiness assumptions\nContract value: SAR 1,500,000\nDuration: 12 months\nTeam: 2 BI Analysts, 1 Data Engineer\nOther costs: SAR 120,000\n"
+  },
+  {
+   "ref": "261139011571",
+   "title_en": "Improve data management, classification and quality",
+   "decision": "pending",
+   "note": "",
+   "document": "SIMULATED FOR THIS DEMO. Written by the demo team. Not issued or approved by the agency.\n\nMandatory requirements\nM1. The bidder must hold a valid Commercial Registration and Nitaqat Certificate.\nM2. The bidder must hold a valid ISO 9001 certificate.\nM3. At least 1 Project Manager and 2 Data Engineers must be available at the start.\nM4. At least 1 completed project in data governance.\n\nBusiness assumptions\nContract value: SAR 2,600,000\nDuration: 11 months\nTeam: 1 Project Manager, 2 Data Engineers, 1 Data Scientist\nOther costs: SAR 220,000\n"
+  }
+ ]
+}
