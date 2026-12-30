@@ -28,6 +28,7 @@ export type Tender = {
   issued: string | null;
   logo?: string;
   practice?: boolean;
+  own_file?: boolean;
   source?: string;
   file: { name: string; size: number; pages: number; pdf: boolean };
   runs: ShortRun[];
@@ -88,8 +89,8 @@ export function useData<T = any>(path: string) {
   return { data, error, reload, setData };
 }
 
-/** Run a button's action once at a time, and keep its error message. */
-export function useAction() {
+/** Run a button's action once at a time, and keep its error message. onError can show the message somewhere else. */
+export function useAction(onError?: (message: string) => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function run(action: () => Promise<unknown>) {
@@ -99,6 +100,7 @@ export function useAction() {
       await action();
     } catch (e) {
       setError((e as Error).message);
+      onError?.((e as Error).message);
     }
     setBusy(false);
   }
