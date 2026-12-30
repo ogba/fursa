@@ -5,6 +5,8 @@ A tender is one JSON record. Its most important fields are:
     id         T-101 (practice), T-201 (real), or MY-1 (uploaded by you)
     document   the full text of the file. The agent reads this
     noted      requirements that the agent copied out of the text, if the document does not number them
+
+A tender id that does not exist gives a ValueError. The API turns it into the answer 404.
 """
 
 import json
@@ -23,28 +25,34 @@ MINIMUM_QUOTE_LENGTH = 15  # characters. A shorter quote could match anywhere in
 
 
 def get_tender(tender_id: str) -> dict:
+    """One tender with all its details and its text."""
     with open_session() as session:
         tender_record = session.get(Record, tender_id)
-    if not tender_record or tender_id == COMPANY_ID:
+    if not tender_record or tender_id == COMPANY_ID:  # our company is in the same table, but it is no tender
         raise ValueError(f"There is no tender {tender_id}.")
     return tender_record.data
 
 
 def list_tenders() -> list[dict]:
+    """Every tender, in the order of the ids."""
     with open_session() as session:
         tender_records = session.scalars(select(Record).where(Record.id != COMPANY_ID).order_by(Record.id))
         return [tender_record.data for tender_record in tender_records]
 
 
 def get_tender_file(tender_id: str) -> StoredFile:
+    """The original file: its name and its bytes."""
     with open_session() as session:
         return session.get(StoredFile, tender_id)
 
 
 def get_tender_logo(tender_id: str) -> bytes | None:
+    """The logo as a PNG, or None if we found none."""
     with open_session() as session:
         logo = session.get(StoredFile, f"{tender_id}-logo")
-        return logo.content if logo else None
+    if not logo:
+        return None
+    return logo.content
 
 
 def get_requirements(tender: dict) -> list[dict]:
@@ -68,6 +76,7 @@ def save_noted_requirements(tender_id: str, quotes: list[str]) -> list[dict]:
     that every copy is really in the document. The first list stays: every later analysis of
     this tender uses the same numbers.
     """
+    # Step 1: Check every quote, and give it a number and its page
     document = get_tender(tender_id)["document"]
     noted_requirements = []
     for quote in quotes:
@@ -76,10 +85,11 @@ def save_noted_requirements(tender_id: str, quotes: list[str]) -> list[dict]:
             raise ValueError(
                 f"These words are not in the document: {quote[:120]}. Copy the words exactly, from one place."
             )
-        noted_requirements.append(
-            {"id": f"M{len(noted_requirements) + 1}", "text": " ".join(quote.split()), "page": page_number}
-        )
+        requirement_id = f"M{len(noted_requirements) + 1}"
+        text_on_one_line = " ".join(quote.split())
+        noted_requirements.append({"id": requirement_id, "text": text_on_one_line, "page": page_number})
 
+    # Step 2: Save them, if this tender has no requirements yet
     with open_session() as session:
         tender_record = session.get(Record, tender_id, with_for_update=True)
         if not get_requirements(tender_record.data):
@@ -102,11 +112,12 @@ def add_uploaded_tender(
     # Step 2: Find the details for the screen
     tender_card = tender_details.guess_tender_card(file_title, document_text)
     if read_tender_card_with_ai:
-        tender_card = tender_card | tender_details.keep_confirmed_details(
-            read_tender_card_with_ai(document_text), document_text
-        )
+        card_from_ai = read_tender_card_with_ai(document_text)
+        confirmed_details = tender_details.keep_confirmed_details(card_from_ai, document_text)
+        tender_card = tender_card | confirmed_details  # the confirmed details replace the guesses
     contract_terms = tender_details.find_contract_terms(document_text)
-    tender_card = tender_card | {"value": contract_terms["value"], "months": contract_terms["months"]}
+    tender_card["value"] = contract_terms["value"]
+    tender_card["months"] = contract_terms["months"]
 
     # Step 3: Give it the next number, and save it
     with open_session() as session:
@@ -119,7 +130,7 @@ def add_uploaded_tender(
 
 
 def load_included_tenders(session: Session) -> None:
-    """Save the tenders that come with the app: real ones and practice ones."""
+    """Save the tenders that come with the app: real ones and practice ones. setup.reset() uses this."""
     tenders_folder = settings().data_dir / "tenders"
 
     for tender_card in json.loads((tenders_folder / "real.json").read_text()):
@@ -136,6 +147,7 @@ def _save_tender(session: Session, tender_card: dict, file_name: str, content: b
     """Save the details, the text, the file and the logo of one tender."""
     _, document_text = file_reader.read_tender_file(file_name, content)
 
+    # Our own list names a logo for some tenders. For the others, we look for one in the file
     if "logo" not in tender_card:
         logo = file_reader.read_logo(content)
         if logo:

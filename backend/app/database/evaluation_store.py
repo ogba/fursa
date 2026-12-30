@@ -1,4 +1,7 @@
-"""Read and change the rows of the runs table. One row is one evaluation of one tender."""
+"""Read and change the rows of the runs table. One row is one evaluation of one tender.
+
+evaluation_manager.py changes the rows while the agent works. api/runs.py reads them for the screens.
+"""
 
 import secrets
 
@@ -8,6 +11,7 @@ from .tables import Evaluation, current_time, open_session
 
 
 def get_evaluation(evaluation_id: str) -> Evaluation | None:
+    """One evaluation, or None if there is no such id."""
     with open_session() as session:
         return session.get(Evaluation, evaluation_id)
 
@@ -22,9 +26,8 @@ def create_evaluation(tender_id: str, execution_mode: str) -> str:
     """Save a new evaluation and return its id. The first analysis of a tender has the number 1, then 2, 3..."""
     evaluation_id = secrets.token_hex(8)
     with open_session() as session:
-        last_analysis_number = (
-            session.scalar(select(func.max(Evaluation.analysis_number)).where(Evaluation.tender_id == tender_id)) or 0
-        )
+        highest_number = select(func.max(Evaluation.analysis_number)).where(Evaluation.tender_id == tender_id)
+        last_analysis_number = session.scalar(highest_number) or 0  # None means: this is the first one
         session.add(
             Evaluation(
                 id=evaluation_id,
@@ -72,11 +75,12 @@ def save_as_stopped(evaluation_id: str, error_message: str, working_seconds: flo
 
 
 def add_manager_decision(evaluation_id: str, action: str, note: str) -> Evaluation:
-    """Save what the manager decided."""
+    """Save what the manager decided. After "look again" there can be several decisions, so it is a list."""
     manager_decision = {"action": action, "note": note, "at": current_time().isoformat()}
     with open_session() as session:
         evaluation = session.get(Evaluation, evaluation_id)
-        evaluation.manager_decisions = [*evaluation.manager_decisions, manager_decision]
+        # A new list, because SQLAlchemy does not see a change inside the old one
+        evaluation.manager_decisions = evaluation.manager_decisions + [manager_decision]
         return evaluation
 
 
@@ -84,7 +88,7 @@ def add_token_usage(evaluation_id: str, token_usage: dict) -> None:
     """Add the tokens of one AI request to the total of the evaluation."""
     with open_session() as session:
         evaluation = session.get(Evaluation, evaluation_id, with_for_update=True)
-        total_usage = dict(evaluation.token_usage)
+        total_usage = dict(evaluation.token_usage)  # a copy, for the same reason as above
         for token_kind, token_count in token_usage.items():
             total_usage[token_kind] = round(total_usage.get(token_kind, 0) + token_count, 2)
         evaluation.token_usage = total_usage

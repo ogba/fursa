@@ -7,6 +7,8 @@ There are four tables:
     runs      one row for each evaluation
     events    the visible steps of each analysis, in order
 
+Each class below is one table, and each line in it is one column. An object of the class is one row.
+
 LangGraph adds its own tables to the same database, to remember where each evaluation is.
 Other files don't write SQL connections themselves. They use open_session().
 """
@@ -26,6 +28,7 @@ COMPANY_ID = "company"  # our company is one row in the records table, next to t
 
 
 def current_time() -> datetime:
+    """Now, in UTC. The screen turns it into the local time."""
     return datetime.now(UTC)
 
 
@@ -83,6 +86,7 @@ class EvaluationEvent(Base):
 
 @cache  # one engine for the whole app: it keeps a pool of open connections
 def database_engine() -> Engine:
+    """The connection to PostgreSQL. open_session() below uses it."""
     # SQLAlchemy needs the name of the driver (psycopg) inside the address
     database_address = settings().database_url.replace("postgresql://", "postgresql+psycopg://", 1)
     return create_engine(database_address, pool_pre_ping=True)
@@ -91,6 +95,8 @@ def database_engine() -> Engine:
 @contextmanager
 def open_session() -> Iterator[Session]:
     """Open a database session. It saves at the end, or undoes everything if there was an error.
+
+    expire_on_commit=False: we can still read an object after its session is closed.
 
     Example:
         with open_session() as session:

@@ -29,6 +29,7 @@ def open_part_of_evaluation(evaluation: Evaluation, tender: dict, trace_title: s
 
 
 def record_input(evaluation_id: str, initial_state: dict, tender: dict) -> None:
+    """Step 01: the question and the tender."""
     trace_title = f"{event_store.next_step_number(evaluation_id)} · Input · request and tender"
     recorder.record_finished_step(
         trace_title, "span", recorder.prepare(trace_content.describe_first_input, initial_state, tender)
@@ -36,6 +37,7 @@ def record_input(evaluation_id: str, initial_state: dict, tender: dict) -> None:
 
 
 def record_recommendation(evaluation_id: str, final_recommendation: dict, tool_evidence: dict) -> None:
+    """The accepted answer, and where every part of it comes from."""
     decision = final_recommendation["decision"].replace("_", " ").upper()
     recorder.record_finished_step(
         f"{event_store.next_step_number(evaluation_id)} · Final recommendation · {decision}",
@@ -47,13 +49,18 @@ def record_recommendation(evaluation_id: str, final_recommendation: dict, tool_e
 
 def record_manager_decision(evaluation: Evaluation, tender: dict, action: str, note: str) -> None:
     """What the person saw, what they chose, and how long it took."""
-    answer_accepted_times = [
-        event["at"] for event in event_store.list_events(evaluation.id) if event["kind"] == "accepted"
-    ]
-    seconds_waited = (current_time() - datetime.fromisoformat(answer_accepted_times[-1])).total_seconds()
+    # Step 1: How long did the last accepted answer wait?
+    answer_accepted_at = ""
+    for event in event_store.list_events(evaluation.id):
+        if event["kind"] == "accepted":
+            answer_accepted_at = event["at"]
+    seconds_waited = (current_time() - datetime.fromisoformat(answer_accepted_at)).total_seconds()
+
+    # Step 2: Record the decision in the trace of this evaluation
 
     with recorder.record_evaluation(evaluation.id, tender, evaluation.analysis_number, evaluation.execution_mode):
-        trace_title = f"{event_store.next_step_number(evaluation.id)} · Human decision · {trace_content.DECISION_DESCRIPTIONS[action]}"
+        decision_description = trace_content.DECISION_DESCRIPTIONS[action]
+        trace_title = f"{event_store.next_step_number(evaluation.id)} · Human decision · {decision_description}"
         trace_input = {
             "the_person_saw": recorder.prepare(trace_content.summarize_recommendation, evaluation.final_recommendation)
         }
@@ -71,11 +78,14 @@ def record_manager_decision(evaluation: Evaluation, tender: dict, action: str, n
 
 def title_of_openai_call(evaluation_id: str, conversation_history: list[dict]) -> str:
     """Example: "05 · AI generation", or "09 · AI correction" after the guardrails refused an answer."""
-    call_kind = "correction" if trace_content.was_last_answer_refused(conversation_history) else "generation"
+    call_kind = "generation"
+    if trace_content.was_last_answer_refused(conversation_history):
+        call_kind = "correction"
     return f"{event_store.next_step_number(evaluation_id)} · AI {call_kind}"
 
 
 def open_openai_call(trace_title: str, request: dict):
+    """One request to OpenAI: everything that we send."""
     trace_input = {"instructions": request["instructions"], "input": request["input"], "tools": request["tools"]}
     other_parameters = {}
     for parameter_name, value in request.items():
@@ -89,8 +99,14 @@ def open_openai_call(trace_title: str, request: dict):
 def add_openai_response(
     trace_step, trace_title: str, raw_response, response, new_conversation_items: list[dict]
 ) -> None:
-    tool_calls = [item for item in new_conversation_items if item["type"] == "function_call"]
-    visible_items = [item for item in new_conversation_items if item["type"] != "reasoning"]
+    """Add what OpenAI answered. The encrypted reasoning of the model is left out: nobody can read it."""
+    tool_calls = []
+    visible_items = []
+    for item in new_conversation_items:
+        if item["type"] == "function_call":
+            tool_calls.append(item)
+        if item["type"] != "reasoning":
+            visible_items.append(item)
     hidden_item_count = len(new_conversation_items) - len(visible_items)
     trace_step.update(
         name=f"{trace_title} → {trace_content.describe_tool_calls(tool_calls)}",
@@ -129,6 +145,7 @@ def count_tokens_once(usage) -> dict:
 def record_built_in_rules(
     evaluation_id: str, conversation_history: list[dict], investigation_request: str, tool_calls: list[dict]
 ) -> None:
+    """The same step for the built-in rules: what they saw, and which tools they chose."""
     trace_title = f"{event_store.next_step_number(evaluation_id)} · Built-in rules"
     recorder.record_finished_step(
         f"{trace_title} → {trace_content.describe_tool_calls(tool_calls)}",
@@ -143,6 +160,7 @@ def record_built_in_rules(
 
 
 def open_tool_call(evaluation_id: str, tool_call_id: str, tool_name: str, reason: str, arguments: dict):
+    """One tool call. The steps of the MCP server appear inside it."""
     trace_title = f"{event_store.next_step_number(evaluation_id)} · Tool · {tool_name}"
     if arguments.get("requirement_id"):
         trace_title += f" ({arguments['requirement_id']})"
@@ -150,10 +168,12 @@ def open_tool_call(evaluation_id: str, tool_call_id: str, tool_name: str, reason
 
 
 def add_warning(trace_step, message: str) -> None:
+    """Mark a step yellow in Langfuse, with a message."""
     trace_step.update(level="WARNING", status_message=privacy.clean_text(message))
 
 
 def record_guardrails(state: dict, requirements: list[dict], submitted_answer: dict, problems: list[str]) -> None:
+    """One check of the answer: passed, or failed with the list of problems."""
     attempt_number = state["validation_rejection_count"] + 1
     trace_title = f"{event_store.next_step_number(state['evaluation_id'])} · Guardrail · attempt {attempt_number}"
     trace_input = recorder.prepare(
@@ -174,6 +194,7 @@ def record_guardrails(state: dict, requirements: list[dict], submitted_answer: d
 
 
 def record_calculation(calculation: dict, calculation_inputs: dict) -> None:
+    """One calculation, with its inputs and its formulas."""
     formulas = {
         "overhead": "overhead % of the team cost",
         "reserve": "contingency % of team cost + other costs",
@@ -187,9 +208,13 @@ def record_calculation(calculation: dict, calculation_inputs: dict) -> None:
 
 
 def record_prediction(model_input: dict, win_chance: float, score_on_unseen_bids: float, number_of_bids: int) -> None:
+    """One answer of the prediction model."""
+    predicted_class = "lost"
+    if win_chance >= 0.5:
+        predicted_class = "won"
     output = {
         "win_probability": round(win_chance, 4),
-        "predicted_class": "won" if win_chance >= 0.5 else "lost",
+        "predicted_class": predicted_class,
         "confidence_in_that_class": round(max(win_chance, 1 - win_chance), 4),
     }
     model_details = {

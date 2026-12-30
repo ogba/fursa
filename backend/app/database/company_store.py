@@ -8,6 +8,7 @@ from .tables import COMPANY_ID, Record, open_session
 
 
 def get_company() -> dict:
+    """Everything about our company in one dictionary. We read it again each time, so a change counts at once."""
     with open_session() as session:
         return session.get(Record, COMPANY_ID).data
 
@@ -30,14 +31,24 @@ def names_match(first: str, second: str) -> bool:
 def find_employees_with_role(role: str) -> list[dict]:
     """Our people with this job. "AI Engineers" also finds "AI Engineer"."""
     role_in_singular = role.rstrip("s")
-    return [employee for employee in get_company()["employees"] if names_match(employee["role"], role_in_singular)]
+    employees_with_role = []
+    for employee in get_company()["employees"]:
+        if names_match(employee["role"], role_in_singular):
+            employees_with_role.append(employee)
+    return employees_with_role
 
 
 def list_names_of_available_people(role: str) -> list[str]:
-    return [employee["name"] for employee in find_employees_with_role(role) if employee["available"]]
+    """The names of our people with this job who are free now."""
+    available_names = []
+    for employee in find_employees_with_role(role):
+        if employee["available"]:
+            available_names.append(employee["name"])
+    return available_names
 
 
 def find_partner_by_id(company: dict, partner_id: str) -> dict | None:
+    """One partner, or None if there is no partner with this id (also for the empty id "")."""
     for partner in company["partners"]:
         if partner["id"] == partner_id:
             return partner
@@ -47,7 +58,9 @@ def find_partner_by_id(company: dict, partner_id: str) -> dict | None:
 def list_known_certificates() -> list[str]:
     """Every certificate that we or a partner have."""
     company = get_company()
-    certificate_names = {certificate["name"] for certificate in company["certifications"]}
+    certificate_names = set()  # a set keeps each name only once
+    for certificate in company["certifications"]:
+        certificate_names.add(certificate["name"])
     for partner in company["partners"]:
         certificate_names.update(partner["certifications"])
     return sorted(certificate_names)
@@ -83,5 +96,7 @@ def update_money_rules(new_money_rules: dict) -> dict:
         raise ValueError("The margin we aim for can't be below the lowest margin we accept.")
     with open_session() as session:
         company_record = session.get(Record, COMPANY_ID, with_for_update=True)
-        company_record.data = company_record.data | {"finance": company_record.data["finance"] | new_money_rules}
+        # "a | b" joins two dictionaries, and b wins. So the other values in "finance" stay
+        finance = company_record.data["finance"] | new_money_rules
+        company_record.data = company_record.data | {"finance": finance}
         return company_record.data

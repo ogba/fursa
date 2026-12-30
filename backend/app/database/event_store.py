@@ -9,6 +9,8 @@ Kinds of events:
     accepted      the guardrails accepted the answer
     decision      the person decided
     stopped       something went wrong
+
+graph.py and evaluation_manager.py save the events. stream_events() in api/runs.py sends them to the screen.
 """
 
 from sqlalchemy import func, select
@@ -17,7 +19,10 @@ from .tables import EvaluationEvent, open_session
 
 
 def save_event(evaluation_id: str, event_kind: str, **details) -> None:
-    """Example: save_event(evaluation_id, "node", node="think")"""
+    """Save one event. **details takes any named values and puts them in a dictionary.
+
+    Example: save_event(evaluation_id, "node", node="think")
+    """
     with open_session() as session:
         session.add(EvaluationEvent(evaluation_id=evaluation_id, data={"kind": event_kind, **details}))
 
@@ -30,8 +35,10 @@ def list_events(evaluation_id: str, after_event_id: int = 0) -> list[dict]:
         .order_by(EvaluationEvent.id)
     )
     with open_session() as session:
-        events = session.scalars(query)
-        return [{"id": event.id, "at": event.happened_at.isoformat(), **event.data} for event in events]
+        events = []
+        for event in session.scalars(query):
+            events.append({"id": event.id, "at": event.happened_at.isoformat(), **event.data})
+        return events
 
 
 def next_step_number(evaluation_id: str) -> str:
@@ -41,6 +48,7 @@ def next_step_number(evaluation_id: str) -> str:
     counts. We count the saved events, so the numbers go on after a stop.
     So save the event of a step before you ask for its number.
     """
+    # This builds a question for the database: | means "or". astext reads a value out of the JSON column
     event_kind = EvaluationEvent.data["kind"].astext
     step_name = EvaluationEvent.data["node"].astext
     is_a_numbered_step = event_kind.in_(["tool_call", "accepted", "decision"]) | step_name.in_(["think", "check"])
@@ -48,4 +56,4 @@ def next_step_number(evaluation_id: str) -> str:
         finished_step_count = session.scalar(
             select(func.count()).where(EvaluationEvent.evaluation_id == evaluation_id, is_a_numbered_step)
         )
-    return f"{finished_step_count + 1:02}"
+    return f"{finished_step_count + 1:02}"  # :02 writes two digits, 7 -> "07"

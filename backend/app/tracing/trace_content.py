@@ -1,7 +1,7 @@
 """What we show in Langfuse for each step.
 
 These functions only arrange facts that the evaluation already has, so a person can read them quickly.
-They change nothing in the evaluation. "tool_evidence" is what the tools found (see agent/tool_evidence.py).
+They change nothing in the evaluation. trace_steps.py uses them. "tool_evidence" is what the tools found (see agent/tool_evidence.py).
 """
 
 DECISION_DESCRIPTIONS = {"approve": "approved", "reject": "rejected", "look_again": "wants further investigation"}
@@ -18,8 +18,11 @@ WHAT_THE_GUARDRAILS_CHECK = [
 
 
 def summarize_tender(tender: dict) -> dict:
-    fields = ("id", "title", "agency", "reference", "field", "issued", "closing", "value", "months")
-    return {field: tender.get(field) for field in fields}
+    """The details of a tender without its long text."""
+    summary = {}
+    for field in ("id", "title", "agency", "reference", "field", "issued", "closing", "value", "months"):
+        summary[field] = tender.get(field)
+    return summary
 
 
 def describe_first_input(initial_state: dict, tender: dict) -> dict:
@@ -56,11 +59,14 @@ def was_last_answer_refused(conversation_history: list[dict]) -> bool:
 def compare_answer_with_evidence(requirements: list[dict], tool_evidence: dict, submitted_answer: dict) -> dict:
     """The answer next to what the tools found: this is what the guardrails compare."""
     calculation = tool_evidence["calculations"].get(submitted_answer["cost_id"]) or {}
+    quotes_by_rule = {}
+    for quote in submitted_answer["quotes"]:
+        quotes_by_rule[quote["rule_id"]] = quote["quote"]
     return {
         "decision": submitted_answer["decision"],
         "summary": submitted_answer["summary"],
         "requirements": _describe_requirements(requirements, submitted_answer["requirements"], tool_evidence),
-        "quotes": {quote["rule_id"]: quote["quote"] for quote in submitted_answer["quotes"]},
+        "quotes": quotes_by_rule,
         "rules_the_search_found": sorted(set(tool_evidence["found_rule_ids"])),
         "calculation": submitted_answer["cost_id"],
         "margin_pct": calculation.get("margin_pct"),
@@ -108,19 +114,26 @@ def _describe_requirements(requirements: list[dict], answers: list[dict], tool_e
 
     Example: {"M1": "MET ← check_certificates passed | A valid Commercial Registration."}
     """
-    status_by_id = {answer["id"]: answer["status"] for answer in answers}
+    status_by_id = {}
+    for answer in answers:
+        status_by_id[answer["id"]] = answer["status"]
+
     requirement_descriptions = {}
     for requirement in requirements:
         requirement_id = requirement["id"]
 
+        # Step 1: Collect what the tools found about this requirement
         evidence = []
         for check in tool_evidence["requirement_checks"].get(requirement_id, []):
-            outcome = "passed" if check["passed"] else f"failed: {check['failure_reason']}"
+            outcome = "passed"
+            if not check["passed"]:
+                outcome = f"failed: {check['failure_reason']}"
             evidence.append(f"{check['tool_name']} {outcome}")
         for partner_id, covered_requirements in tool_evidence["requirements_covered_by_partner"].items():
             if requirement_id in covered_requirements:
                 evidence.append(f"partner {partner_id} may cover it")
 
+        # Step 2: Write it in one line, next to the status in the answer
         status = status_by_id.get(requirement_id, "no answer").upper()
         evidence_text = "; ".join(evidence) or "no tool checked this"
         requirement_descriptions[requirement_id] = f"{status} ← {evidence_text} | {requirement['text']}"
@@ -128,6 +141,7 @@ def _describe_requirements(requirements: list[dict], answers: list[dict], tool_e
 
 
 def _how_the_rule_was_found(rule_id: str, tool_evidence: dict) -> str:
+    """The search question that found this rule."""
     for tool_call in tool_evidence["finished_tool_calls"]:
         if tool_call["tool_name"] != "search_rules":
             continue

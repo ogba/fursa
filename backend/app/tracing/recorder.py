@@ -18,6 +18,9 @@ How the other files use it:
         result = ...
         trace_step.update(output=result)
 
+The words of Langfuse: a "trace" is one whole evaluation, and an "observation" is one step in it.
+A @contextmanager is a function for "with": the part before yield runs first, the part after it at the end.
+
 We record only what really happened. What must stay out is in privacy.py.
 Without Langfuse keys in .env, nothing is recorded and the app works the same.
 """
@@ -80,7 +83,7 @@ def record_evaluation(evaluation_id: str, tender: dict, analysis_number: int, ex
         yield
         return
 
-    # Step 1: Prepare the labels
+    # Step 1: Prepare the labels. The title of a private tender must not be in the name
     is_private = privacy.tender_is_private(tender["id"])
     trace_labels = context.get_current()
     if is_private:
@@ -89,13 +92,18 @@ def record_evaluation(evaluation_id: str, tender: dict, analysis_number: int, ex
     else:
         trace_name = f"{tender['id']} · {tender['title'][:120]} · analysis {analysis_number}"
 
+    if execution_mode == "live":
+        mode_tag = "AI model"
+    else:
+        mode_tag = "built-in rules"
+
     # Step 2: Work with the labels on. At the end, take them off again
     context_token = context.attach(trace_labels)
     try:
         with propagate_attributes(
             trace_name=trace_name,
             session_id=tender["id"],  # a session shows every analysis of one tender
-            tags=[tender["id"], "AI model" if execution_mode == "live" else "built-in rules"],
+            tags=[tender["id"], mode_tag],
             metadata={"run_id": evaluation_id},
             as_baggage=True,
         ):
@@ -118,7 +126,7 @@ class IgnoredTraceStep:
     """Takes the place of a step when Langfuse is off, so the other files need no "if"."""
 
     def update(self, **_) -> None:
-        pass
+        """Do nothing."""
 
 
 @contextmanager
@@ -129,13 +137,19 @@ def record_step(name: str, step_type: str, step_input=None, evaluation_id: str =
     step_type       the type of step in Langfuse: agent, generation, tool, retriever, guardrail, chain or span
     evaluation_id   only for the first step of a part: it puts the step at the top of that evaluation's trace
     """
+    # Step 1: Work outside an evaluation, such as a health check, is not recorded
     is_inside_a_step = trace.get_current_span().get_span_context().is_valid
-    if not langfuse_client() or not (evaluation_id or is_inside_a_step):
-        # Work outside an evaluation, such as a health check, is not recorded
+    belongs_to_an_evaluation = evaluation_id or is_inside_a_step
+    if not langfuse_client() or not belongs_to_an_evaluation:
         yield IgnoredTraceStep()
         return
 
-    trace_context = {"trace_id": trace_id_for(evaluation_id)} if evaluation_id else None
+    # Step 2: Open the step. None means: inside the step that is open now
+    trace_context = None
+    if evaluation_id:
+        trace_context = {"trace_id": trace_id_for(evaluation_id)}
+
+    # Step 3: Let the caller work. "yield" gives them the step, and an error comes back here
     raised_error = None
     with langfuse_client().start_as_current_observation(
         trace_context=trace_context, name=name, as_type=step_type, input=step_input, **observation_details
@@ -145,7 +159,8 @@ def record_step(name: str, step_type: str, step_input=None, evaluation_id: str =
         except Exception as error:  # noqa: BLE001 - it is raised again below
             raised_error = error
             trace_step.update(level="ERROR", status_message=_describe_error(error))
-    # We raise the error outside the "with". Inside, the library would copy its full text into the record.
+
+    # Step 4: We raise the error outside the "with". Inside, the library would copy its full text into the record.
     if raised_error:
         raise raised_error
 
@@ -175,6 +190,7 @@ def prepare(build_content: Callable, *arguments):
     """Prepare the content of a step with a function from trace_content.py.
 
     A mistake here must never stop an evaluation, so we write it in the log and go on.
+    Example: prepare(summarize_tender, tender) calls summarize_tender(tender).
     """
     if not langfuse_client():
         return None
@@ -192,12 +208,15 @@ def save_score(evaluation_id: str, name: str, value: str, comment: str) -> None:
     """Save the person's decision next to the evaluation, so good and bad answers can be compared later."""
     if not langfuse_client():
         return
+    cleaned_comment = None
+    if comment:
+        cleaned_comment = privacy.clean_text(comment)
     langfuse_client().create_score(
         trace_id=trace_id_for(evaluation_id),
         name=name,
         value=value,
         data_type="CATEGORICAL",
-        comment=privacy.clean_text(comment) if comment else None,
+        comment=cleaned_comment,
     )
 
 
