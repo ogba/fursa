@@ -1,5 +1,5 @@
 /** Plain words for the agent's tools, steps and answers. */
-import { list, pct, sar, t, tx } from "./i18n";
+import { both, list, pct, sar, t, tx } from "./i18n";
 import type { Decision, RunStatus } from "./api";
 
 export const decision = (d: Decision) =>
@@ -55,6 +55,28 @@ export const tool = (name: string) =>
     }) as Record<string, string>
   )[name] ?? name;
 
+/** The names of what the agent sends to a tool. */
+export const inputName = (name: string) =>
+  (
+    ({
+      requirement_id: t("Requirement"),
+      certificates: t("Certificates"),
+      people: t("People"),
+      team: t("Team"),
+      field: t("Field"),
+      projects_needed: t("Projects needed"),
+      query: t("Question"),
+      partner_id: t("Partner"),
+      contract_value: t("Contract value"),
+      other_costs: t("Other costs"),
+      margin_pct: t("Margin"),
+      with_partner: t("With a partner"),
+      delivery_option: t("Way to work"),
+      quotes: t("Requirements"),
+      passages: t("Requirements"),
+    }) as Record<string, string>
+  )[name] ?? name;
+
 /** What one tool found, in one line. "ok" is false when it is bad news. */
 export function found(name: string, r: any): { text: string; ok: boolean } {
   if (r.error) return { text: tx(r.error), ok: false };
@@ -76,7 +98,7 @@ export function found(name: string, r: any): { text: string; ok: boolean } {
     case "search_rules":
       return {
         text: t("Found: {rules}", {
-          rules: list(r.rules.map((x: any) => (document.documentElement.lang === "ar" && x.title_ar) || x.title)),
+          rules: list(r.rules.map((x: any) => both(x, "title"))),
         }),
         ok: true,
       };
