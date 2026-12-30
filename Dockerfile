@@ -15,6 +15,7 @@ COPY backend/pyproject.toml backend/uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY backend/app ./app
 COPY data /fursa/data
+COPY tenders-to-upload /fursa/tenders-to-upload
 COPY --from=screens /screens/dist /fursa/frontend/dist
 RUN useradd --create-home fursa && mkdir /fursa/state && chown fursa /fursa/state
 USER fursa
