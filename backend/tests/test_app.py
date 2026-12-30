@@ -11,6 +11,7 @@ from app.db import Tender, TenderDocument, session
 
 MANAGER = {"X-Role": "manager"}
 STRONG = "261239003255"
+NOT_ELIGIBLE = "261039004254"
 QUESTIONS = json.loads((Path(__file__).parent / "search_questions.json").read_text())
 
 
@@ -76,12 +77,44 @@ def test_the_whole_story_through_the_api(api):
     assert api.get("/api/monitoring").json()["tools"]
 
 
+def decided(api, ref, action, **more):
+    run_id = api.post("/api/assessments", json={"ref": ref, "mode": "offline", **more}).json()["id"]
+    wait(api, run_id)
+    api.post(f"/api/assessments/{run_id}/submit")
+    return api.post(f"/api/assessments/{run_id}/decide", json={"action": action, "note": "Test"}, headers=MANAGER).json()
+
+
+def test_the_overview_counts_each_tender_once(api):
+    decided(api, STRONG, "approve")
+    before = api.get("/api/dashboard").json()
+    decided(api, STRONG, "approve")  # a second version of the same tender
+    decided(api, STRONG, "approve", changes={"cost_increase_pct": 1})  # a what-if test
+    after = api.get("/api/dashboard").json()
+    assert (after["statuses"], after["approved_value"]) == (before["statuses"], before["approved_value"])
+
+
+def test_agreeing_with_do_not_bid_is_not_an_approved_bid(api):
+    decided(api, NOT_ELIGIBLE, "reject")
+    before = api.get("/api/dashboard").json()
+    assert decided(api, NOT_ELIGIBLE, "approve")["decision"] == "no_bid"
+    after = api.get("/api/dashboard").json()
+    assert (after["statuses"], after["approved_value"]) == (before["statuses"], before["approved_value"])
+
+
+def test_a_what_if_test_is_not_shown_as_the_latest_answer(api):
+    real = decided(api, STRONG, "approve")
+    test = api.post("/api/assessments", json={"ref": STRONG, "mode": "offline", "changes": {"unavailable_people": {"AI Engineer": 2}}}).json()["id"]
+    assert wait(api, test)["changed"]
+    assert api.get(f"/api/tenders?q={STRONG}").json()["tenders"][0]["latest"]["id"] == real["id"]
+
+
 def test_upload_company_edit_and_reset(api):
     before = counts()
     file = {"file": ("extra.txt", b"The bidder must hold a CMMI Level 3 certificate.")}
     needs = api.post(f"/api/tenders/{STRONG}/documents", files=file).json()["requirements"]
     assert needs[-1]["id"] == "M5"
     assert api.post(f"/api/tenders/{STRONG}/documents", files={"file": ("x.png", b"\x89PNG\xff\xff")}).status_code == 415
+    assert api.post(f"/api/tenders/{STRONG}/documents", files={"file": ("fake.pdf", b"hello")}).status_code == 422
     person = api.get("/api/company").json()["employees"][0]
     assert api.put(f"/api/company/employees/{person['id']}", json=person | {"available": False}).status_code == 200
     assert api.put(f"/api/company/employees/{person['id']}", json=person | {"monthly_cost": -5}).status_code == 422

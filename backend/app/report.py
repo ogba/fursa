@@ -33,7 +33,7 @@ def page(run: Assessment, articles: dict) -> str:
     law = "".join(
         f"<p>{escape(articles[c['article_id']]['name'])}, article {articles[c['article_id']]['number']}. {escape(c['why'])}</p><blockquote dir='auto'>{escape(c['quote'])}</blockquote>"
         for c in r["citations"])
-    words = {"approve": "Approved", "reject": "Rejected", "investigate": "Asked for more work"}
+    words = {"approve": "Approved the recommendation", "reject": "Rejected", "investigate": "Asked for more work"}
     decisions = "".join(f"<li>{words[d['action']]} on {d['at'][:10]}. {escape(d['note'])}</li>" for d in run.decisions) or f"<li>Not decided yet. Status: {run.status}.</li>"
     maker = "an OpenAI model" if run.mode == "live" else "the offline rules, with no AI model"
     return f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Tender report {tender['ref']}</title><style>{STYLE}</style>

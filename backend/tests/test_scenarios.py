@@ -2,7 +2,7 @@
 
 import pytest
 
-from app import checks, runs, setup, tools
+from app import checks, events, runs, setup, tools
 from app.company import Changes
 from app.db import Assessment, session
 
@@ -44,10 +44,21 @@ def test_a_changed_input_changes_the_answer(scenario, changes, decision):
     assert done.result["decision"] == decision
 
 
+def test_a_partner_cannot_replace_our_own_registration():
+    done = run("partner", removed_certifications=["Commercial Registration"])
+    found = [e["result"] for e in events.after(done.id) if e["kind"] == "tool_result" and e["tool"] == "find_partners"]
+    ours = next(r for r in found if not r["partner_allowed_for_this_requirement"])
+    assert ours["partners"] and not any(p["usable"] for p in ours["partners"])
+    assert done.result["decision"] == "no_bid"
+
+
 def test_manager_can_send_it_back_and_then_approve():
     done = run("strong")
     runs.submit(done.id)
-    runs.decide(done.id, "investigate", "What does the law say about the initial guarantee?", wait=True)
+    question = "What does the law say about the initial guarantee?"
+    runs.decide(done.id, "investigate", question, wait=True)
+    searches = [e["args"]["query"] for e in events.after(done.id) if e["kind"] == "tool_call" and e["tool"] == "search_regulations"]
+    assert question in searches  # the manager's question is really looked up
     with session() as s:
         again = s.get(Assessment, done.id)
     assert again.status == "draft", again.error

@@ -23,6 +23,19 @@ def cost(usage: dict) -> float:
     return round((fresh * s.price_input + cached * s.price_cached + usage.get("output", 0) * s.price_output) / 1_000_000, 4)
 
 
+def is_test(run: Assessment) -> bool:
+    """A what-if version uses changed company data. It is a test, not a real answer."""
+    return run.changes != Changes().model_dump()
+
+
+def outcome(run: Assessment) -> str:
+    """The manager agrees with the advice, and the advice can be "don't bid" or "ask first"."""
+    advice = (run.result or {}).get("decision")
+    if run.status == "approved" and advice == "no_bid":
+        return "rejected"
+    return "questions" if run.status == "approved" and advice == "need_info" else run.status
+
+
 def dashboard() -> dict:
     ours = load()["profile"]["sectors"]
     with session() as s:
@@ -37,13 +50,17 @@ def dashboard() -> dict:
         recent = s.scalars(select(Tender).where(fits).order_by(Tender.published.desc(), Tender.ml_fit.desc()).limit(6)).all()
         runs = s.scalars(select(Assessment)).all()
         activity = s.scalars(select(Activity).order_by(Activity.at.desc()).limit(8)).all()
-    statuses = Counter(r.status for r in runs)
+    real = sorted((r for r in runs if not is_test(r)), key=lambda r: r.version)
+    decided = {r.tender_ref: r for r in real if r.status in ("approved", "rejected")}.values()  # the newest decision for each tender
+    newest = {r.tender_ref: r for r in real}.values()  # an old draft is no longer in progress
+    waiting = [r for r in real if r.status == "pending"]
+    statuses = Counter(outcome(r) for r in [*decided, *waiting, *(r for r in newest if r.status not in ("approved", "rejected", "pending"))])
     decisions = Counter(r.result["decision"] for r in runs if r.result)
     return {
         "tenders": tenders,
         "statuses": statuses,
         "decisions": [{"id": k, "name": name, "count": decisions[k]} for k, name in DECISIONS.items()],
-        "approved_value": sum(r.result["finance"]["contract_value"] for r in runs if r.status == "approved" and r.result["finance"]),
+        "approved_value": sum(r.result["finance"]["contract_value"] for r in decided if outcome(r) == "approved" and r.result["finance"]),
         "recent": [{"ref": t.ref, "title": t.title, "agency": t.agency, "published": t.published.isoformat(), "fit": t.ml_fit} for t in recent],
         "activity": [{"at": a.at.isoformat(), "who": a.who, "what": a.what, "simulated": a.simulated} for a in activity],
     }

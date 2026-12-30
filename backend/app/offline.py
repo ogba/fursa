@@ -12,6 +12,7 @@ A requirement they can't read becomes "unclear". They never guess.
 
 import json
 import re
+import secrets
 
 from .config import settings
 
@@ -19,10 +20,10 @@ from .config import settings
 def next_step(case: dict, log: list[dict], note: str) -> dict:
     steps = choose(case, log, note)
     calls = []
-    for number, (tool, args) in enumerate(steps):
+    for tool, args in steps:
         calls.append({
             "type": "function_call",
-            "call_id": f"offline_{len(log)}_{number}",
+            "call_id": f"offline_{secrets.token_hex(6)}",
             "name": tool,
             "arguments": json.dumps(args, ensure_ascii=False),
         })
