@@ -27,10 +27,14 @@ from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 from pydantic import ValidationError
 
-from . import events, mcp_client, notebook, rag, store, tracing
+from ..config import settings
+from ..database import events, store
+from ..mcp import client as mcp_client
+from ..rag import rulebook
+from ..tracing import recorder
+from . import notebook
 from .answer import Answer, problems
 from .brains import BrainError, next_step
-from .config import settings
 
 
 class State(TypedDict):
@@ -103,7 +107,7 @@ def think(state: State) -> Command[Literal["use_tools", "check"]]:
     _enter(state, "think")
     live = state["mode"] == "live"
     kind, about = ("generation", {"model": settings().openai_model}) if live else ("span", {})
-    with tracing.step("think", kind, state["items"][-3:], **about) as seen:
+    with recorder.step("think", kind, state["items"][-3:], **about) as seen:
         step = next_step(state["mode"], state["case"], state["items"], state["book"], state["question"])
         calls = [i for i in step["items"] if i.get("type") == "function_call"]
         seen.update(output=[{"tool": c["name"], "input": json.loads(c["arguments"])} for c in calls])
@@ -131,7 +135,7 @@ def use_tools(state: State) -> Command[Literal["think"]]:
             args = {}
         why = args.pop("why", "")
         events.add(state["run_id"], "tool_call", call=call["call_id"], tool=name, why=why, args=args)
-        with tracing.step(name, "tool", args) as seen:
+        with recorder.step(name, "tool", args) as seen:
             try:
                 if name == "submit_answer":
                     raise mcp_client.ToolProblem(
@@ -161,7 +165,7 @@ def check(state: State) -> Command[Literal["think", "you_decide"]]:
     given = json.loads(call["arguments"])
     given.pop("why", None)
     needs = store.requirements(store.tender(state["case"]["tender_id"]))
-    with tracing.step("check", "guardrail", given) as seen:
+    with recorder.step("check", "guardrail", given) as seen:
         try:
             answer = Answer.model_validate(given)
             wrong = problems(needs, book, answer)
@@ -183,7 +187,7 @@ def check(state: State) -> Command[Literal["think", "you_decide"]]:
         "win_chance": book["win_chance"],
         "partner": next((p for p in store.company()["partners"] if p["id"] == answer.partner_id), None),
         "quotes": [
-            q.model_dump() | {k: rag.rules()[q.rule_id][k] for k in ("title", "title_ar", "text", "text_ar")}
+            q.model_dump() | {k: rulebook.rules()[q.rule_id][k] for k in ("title", "title_ar", "text", "text_ar")}
             for q in answer.quotes
         ],
     }
@@ -205,7 +209,7 @@ def you_decide(state: State) -> Command[Literal["think", "__end__"]]:
 
 
 @cache
-def graph():
+def agent():
     pool = ConnectionPool(
         settings().database_url,
         min_size=1,

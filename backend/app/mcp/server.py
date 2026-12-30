@@ -4,7 +4,7 @@ MCP (Model Context Protocol) is a common "plug" between agents and tools. Our ag
 connects to this server, asks which tools exist, and calls them. Another MCP client
 could use the same tools with no change here.
 
-    python -m app.mcp_server
+    python -m app.mcp.server
 """
 
 import os
@@ -14,7 +14,9 @@ from functools import wraps
 from mcp.server.mcpserver import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
-from . import predict, rag, tools
+from ..prediction import win_model
+from ..rag import rulebook
+from . import tools
 
 
 def _explain(tool: Callable) -> Callable:
@@ -37,7 +39,7 @@ for tool in tools.ALL:
     server.tool()(_explain(tool))
 
 if __name__ == "__main__":
-    rag.dense(), rag.sparse(), predict.model()  # load the models first, so the first call is fast
+    rulebook.dense(), rulebook.sparse(), win_model.model()  # load the models first, so the first call is fast
     server.run(
         "streamable-http", host=os.environ.get("MCP_HOST", "127.0.0.1"), port=int(os.environ.get("MCP_PORT", "8765"))
     )

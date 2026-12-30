@@ -9,8 +9,11 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field
 
-from . import documents, predict, rag, store
-from .config import settings
+from ..config import settings
+from ..database import store
+from ..documents import reader
+from ..prediction import win_model
+from ..rag import rulebook
 
 TenderId = Annotated[str, Field(description="The tender, such as T-101")]
 RequirementId = Annotated[str, Field(description="The requirement, such as M2")]
@@ -88,7 +91,7 @@ def search_rules(query: Annotated[str, Field(description="A short question, in E
     return {
         "rules": [
             {"rule_id": r["id"], "title": r["title"], "title_ar": r["title_ar"], "text": r["text"]}
-            for r in rag.search(query)
+            for r in rulebook.search(query)
         ]
     }
 
@@ -182,7 +185,7 @@ def find_partner(
 def _check_price(tender_id: str, value: float) -> None:
     """A model must not invent a budget. A price comes from the document, or we work out our own."""
     text = store.tender(tender_id)["document"]
-    given = documents.contract(text)["value"]
+    given = reader.contract(text)["value"]
     if value == 0 and given:
         raise ValueError(f"The document gives a contract value: SAR {given:,}. Use it.")
     written = (f"{value:,.0f}", f"{value:.0f}", f"{value / 1e6:g} million")
@@ -287,7 +290,7 @@ def predict_win_chance(tender_id: TenderId, contract_value: float, margin_pct: f
     """Ask the prediction model how likely we are to win. It learned from our past bids. Use it after the profit is known."""
     tender, projects = store.tender(tender_id), store.company()["projects"]
     similar = sum(p["completed"] and any(tender["field"].lower() in f.lower() for f in p["fields"]) for p in projects)
-    return predict.win_chance(tender["field"], contract_value, similar, margin_pct, with_partner)
+    return win_model.win_chance(tender["field"], contract_value, similar, margin_pct, with_partner)
 
 
 ALL = [

@@ -2,7 +2,12 @@
 
 import pytest
 
-from app import brains, documents, mcp_client, predict, rag, tools
+from app.agent import brains
+from app.documents import reader
+from app.mcp import client as mcp_client
+from app.mcp import tools
+from app.prediction import win_model
+from app.rag import rulebook
 
 
 def test_the_server_offers_every_tool():
@@ -63,13 +68,13 @@ def test_the_model_never_chooses_the_tender():
     ],
 )
 def test_search_finds_the_right_rule(question, rule):
-    assert rule in [r["id"] for r in rag.search(question)]
+    assert rule in [r["id"] for r in rulebook.search(question)]
 
 
 def test_the_prediction_makes_sense():
-    _, score, bids = predict.model()
+    _, score, bids = win_model.model()
     assert bids == 600 and score > 0.7
-    few, many = (predict.win_chance("AI", 3e6, n, 20, False)["win_chance_pct"] for n in (0, 4))
+    few, many = (win_model.win_chance("AI", 3e6, n, 20, False)["win_chance_pct"] for n in (0, 4))
     assert few < many
 
 
@@ -102,4 +107,4 @@ def test_a_card_keeps_only_what_the_document_says():
         "issued": "2025-01-09",
         "field": "Data",
     }
-    assert documents.confirmed(card, text) == {"title": "Data Platform", "closing": "2026-03-05", "field": "Data"}
+    assert reader.confirmed(card, text) == {"title": "Data Platform", "closing": "2026-03-05", "field": "Data"}

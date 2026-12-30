@@ -8,8 +8,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import rag
-from .config import settings
+from ..config import settings
+from ..rag import rulebook
 
 
 class Strict(BaseModel):
@@ -81,7 +81,7 @@ def problems(requirements: list[dict], book: dict, a: Answer) -> list[str]:
     for q in a.quotes:
         if q.rule_id not in book["rules"]:
             out.append(f"{q.rule_id} was not in your search results.")
-        elif len(q.quote.strip()) < 12 or _tidy(q.quote) not in _tidy(rag.rules()[q.rule_id]["text"]):
+        elif len(q.quote.strip()) < 12 or _tidy(q.quote) not in _tidy(rulebook.rules()[q.rule_id]["text"]):
             out.append(f"{q.rule_id}: the quote is not in the rule. Copy the words exactly.")
 
     # The decision follows from the evidence.

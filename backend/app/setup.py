@@ -11,9 +11,12 @@ import psycopg
 from psycopg import sql
 from sqlalchemy import delete, select
 
-from . import agent, predict, rag, runs, store
+from .agent import graph, runs
 from .config import settings
-from .db import Base, Event, File, Record, Run, engine, session
+from .database import store
+from .database.tables import Base, Event, File, Record, Run, engine, session
+from .prediction import win_model
+from .rag import rulebook
 
 
 def create_database() -> None:
@@ -34,7 +37,7 @@ def reset() -> None:
         s.add(Record(id="company", data=json.loads((settings().data_dir / "company.json").read_text())))
         store.load_tenders(s)
     for run_id in old:
-        agent.graph().checkpointer.delete_thread(run_id)
+        graph.agent().checkpointer.delete_thread(run_id)
 
 
 def main() -> None:
@@ -44,8 +47,8 @@ def main() -> None:
     if empty or "--reset" in sys.argv:
         reset()
     print("  The tenders and the mock company are ready", flush=True)
-    print(f"  Indexed {rag.build_index()} rules for search", flush=True)
-    _, score, bids = predict.model()
+    print(f"  Indexed {rulebook.build_index()} rules for search", flush=True)
+    _, score, bids = win_model.model()
     print(f"  The prediction model learned from {bids} mock bids (score {score} of 1)", flush=True)
     print("  Everything is ready", flush=True)
 

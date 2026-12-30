@@ -10,7 +10,7 @@ from functools import cache
 from fastembed import SparseTextEmbedding, TextEmbedding
 from qdrant_client import QdrantClient, models
 
-from .config import settings
+from ..config import settings
 
 
 @cache

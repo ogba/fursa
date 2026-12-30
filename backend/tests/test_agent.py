@@ -6,8 +6,12 @@ from pathlib import Path
 import pytest
 from fastapi import HTTPException
 
-from app import agent, documents, events, mcp_client, runs, store
-from app.db import Run, session
+from app.agent import runs
+from app.config import settings
+from app.database import events, store
+from app.database.tables import Run, session
+from app.documents import reader
+from app.mcp import client as mcp_client
 
 
 def load(run_id: str) -> Run:
@@ -36,7 +40,7 @@ def test_every_tender_gets_the_right_advice(analyse, tender_id, decision):
 
 
 def test_another_partner_limit_still_works(analyse, monkeypatch):
-    monkeypatch.setattr(agent.settings(), "partner_limit_pct", 35)
+    monkeypatch.setattr(settings(), "partner_limit_pct", 35)
     assert load(analyse("T-102")).result["decision"] == "bid_with_partner"
 
 
@@ -85,7 +89,7 @@ def test_a_file_without_enough_details_leads_to_questions(analyse, text):
 )
 def test_bad_files_get_a_clear_message(name, content):
     with pytest.raises(ValueError, match="file"):
-        documents.read_file(name, content)
+        reader.read_file(name, content)
 
 
 def test_agree_and_disagree_are_final(analyse):
@@ -131,9 +135,9 @@ def test_a_restart_marks_working_runs_as_stopped():
 
 def test_the_agent_reads_what_is_in_the_file():
     """Our list and the PDF files must say the same, also when a sentence takes two lines."""
-    for t in json.loads((agent.settings().data_dir / "practice_tenders.json").read_text()):
+    for t in json.loads((settings().data_dir / "tenders" / "practice.json").read_text()):
         saved = store.tender(t["id"])
         assert [r["text"] for r in store.requirements(saved)] == t["requirements"]
-        terms = documents.contract(saved["document"])
+        terms = reader.contract(saved["document"])
         assert (terms["value"], terms["months"], terms["team"]) == (t["value"], t["months"], t["team"])
         assert all(r["page"] > 1 for r in store.requirements(saved))

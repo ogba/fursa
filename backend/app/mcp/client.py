@@ -7,7 +7,7 @@ from functools import cache
 import httpx2
 from mcp import Client, MCPError
 
-from .config import settings
+from ..config import settings
 
 HIDDEN = "tender_id"  # the app fills this in, so the agent can only work on the tender you chose
 

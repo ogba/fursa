@@ -14,8 +14,9 @@ import json
 import re
 import secrets
 
-from . import documents, rag
-from .config import settings
+from ..config import settings
+from ..documents import reader
+from ..rag import rulebook
 
 
 def next_step(case: dict, book: dict, question: str) -> list[dict]:
@@ -121,7 +122,7 @@ def check_for(case: dict, need: dict) -> tuple[str, str, dict] | None:
 
 
 def read_budget(case: dict, partner: str) -> dict | None:
-    terms = documents.contract(case["document"])
+    terms = reader.contract(case["document"])
     if not (terms["value"] and terms["months"] and terms["team"]):
         return None
 
@@ -263,7 +264,7 @@ def quote(log: list[dict], decision: str) -> dict:
     """Copy real words from a rule. Never write them."""
     found = [rule for entry in results(log, "search_rules") for rule in entry["result"]["rules"]]
     if decision == "bid_with_partner":
-        return {"rule_id": settings().partner_rule, "quote": rag.rules()[settings().partner_rule]["text"]}
+        return {"rule_id": settings().partner_rule, "quote": rulebook.rules()[settings().partner_rule]["text"]}
     wanted = {"no_bid": "excluded", "ask_first": "questions"}.get(decision, "Commercial Registration")
     rule = next((r for r in found if wanted in r["text"]), found[0])
     return {"rule_id": rule["rule_id"], "quote": rule["text"]}

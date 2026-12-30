@@ -8,11 +8,13 @@ from fastapi import HTTPException
 from langgraph.types import Command
 from sqlalchemy import func, select, update
 
-from . import agent, events, store, tracing
+from ..config import settings
+from ..database import events, store
+from ..database.tables import Run, now, session
+from ..mcp.client import ServerDown
+from ..tracing import recorder
+from . import graph
 from .brains import BrainError
-from .config import settings
-from .db import Run, now, session
-from .mcp_client import ServerDown
 
 log = logging.getLogger("fursa")
 _working: set[str] = set()
@@ -44,10 +46,10 @@ def _work(run_id: str, given) -> None:
     with session() as s:
         run = s.get(Run, run_id)
     try:
-        with tracing.step(
+        with recorder.step(
             f"Tender {run.tender_id}", "agent", {"tender": run.tender_id, "mode": run.mode}, run_id=run_id
         ) as seen:
-            state = agent.graph().invoke(given, _place(run_id))
+            state = graph.agent().invoke(given, _place(run_id))
             seen.update(output=state["result"])
         outcome = {"status": "waiting", "result": state["result"], "error": ""}
     except (BrainError, ServerDown) as error:
@@ -69,7 +71,7 @@ def _work(run_id: str, given) -> None:
         )
         with _lock:
             _working.discard(run_id)
-        tracing.flush()
+        recorder.flush()
 
 
 def _start(run_id: str, given, wait: bool) -> None:
@@ -86,7 +88,7 @@ def _start(run_id: str, given, wait: bool) -> None:
 def begin(run_id: str, wait: bool = False) -> None:
     with session() as s:
         run = s.get(Run, run_id)
-    _start(run_id, agent.start_state(run_id, run.mode, run.tender_id), wait)
+    _start(run_id, graph.start_state(run_id, run.mode, run.tender_id), wait)
 
 
 def _move(run_id: str, before: str, to: str, problem: str) -> None:
@@ -99,7 +101,7 @@ def _move(run_id: str, before: str, to: str, problem: str) -> None:
 
 def resume(run_id: str, wait: bool = False) -> None:
     _move(run_id, "stopped", "running", "Only a stopped run can continue.")
-    state = agent.graph().get_state(_place(run_id))
+    state = graph.agent().get_state(_place(run_id))
     if state.values:  # everything it learned stays, and it gets a fresh allowance of turns
         _start(run_id, Command(update={"turns": 0, "returns": 0}, goto=state.next), wait)
     else:
@@ -113,12 +115,12 @@ def decide(run_id: str, action: str, note: str, wait: bool = False) -> None:
         run = s.get(Run, run_id)
         run.decisions = [*run.decisions, {"action": action, "note": note, "at": now().isoformat()}]
     events.add(run_id, "decision", action=action, note=note)
-    tracing.score(run_id, "your_decision", action, note)
+    recorder.score(run_id, "your_decision", action, note)
     answer = Command(resume={"action": action, "note": note})
     if action == "look_again":
         _start(run_id, answer, wait)
     else:
-        agent.graph().invoke(answer, _place(run_id))
+        graph.agent().invoke(answer, _place(run_id))
 
 
 def mark_stopped() -> None:

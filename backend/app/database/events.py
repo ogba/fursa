@@ -2,7 +2,7 @@
 
 from sqlalchemy import select
 
-from .db import Event, Run, session
+from .tables import Event, Run, session
 
 
 def add(run_id: str, kind: str, **data) -> None:
