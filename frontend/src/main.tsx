@@ -1,61 +1,112 @@
 import "@fontsource/ibm-plex-sans-arabic/400.css";
 import "@fontsource/ibm-plex-sans-arabic/500.css";
 import "@fontsource/ibm-plex-sans-arabic/600.css";
-import { useEffect, useState } from "react";
+import { Activity, BookOpen, Building2, ClipboardList, FileText, House, Languages, Menu, PlayCircle, Search, Settings2, Stamp, type LucideIcon } from "lucide-react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { getRole, useData, type Role } from "./api";
-import Assessment from "./pages/Assessment";
-import Assessments from "./pages/Assessments";
+import { getLang, setLang, t, type Lang } from "./i18n";
+import Intro from "./Intro";
 import Company from "./pages/Company";
-import Dashboard from "./pages/Dashboard";
 import Demo from "./pages/Demo";
+import Evaluations from "./pages/Evaluations";
+import Explore from "./pages/Explore";
+import Help from "./pages/Help";
 import Monitoring from "./pages/Monitoring";
+import Overview from "./pages/Overview";
+import Pending from "./pages/Pending";
 import Replay from "./pages/Replay";
-import Tender from "./pages/Tender";
-import Tenders from "./pages/Tenders";
+import Report, { Reports } from "./pages/Report";
+import Settings from "./pages/Settings";
+import Workspace, { OldLink } from "./tender/Workspace";
 import "./style.css";
 
-const MENU = [["", "Dashboard"], ["tenders", "Tenders"], ["assessments", "Assessments"], ["demo", "Demo"], ["company", "Company"], ["monitoring", "Monitoring"]];
+/** What every page may need to know. */
+export type App = { role: Role; setRole: (r: Role) => void; lang: Lang; setLang: (l: Lang) => void; live: boolean; model: string; goodFit: number; showIntro: () => void };
 
-function App() {
+function Root() {
   const [hash, setHash] = useState(location.hash);
   const [role, setRole] = useState<Role>(getRole());
+  const [lang, changeLang] = useState<Lang>(getLang());
+  const [intro, setIntro] = useState(!localStorage.getItem("intro"));
+  const [menu, setMenu] = useState(false);
   const { data: settings } = useData("/settings");
+  const { data: pending, reload } = useData<any[]>("/assessments?status=pending");
+  const main = useRef<HTMLElement>(null);
+
+  const [path, query = ""] = hash.replace(/^#\/?/, "").split("?");
+  const [page = "", id = "", tab = ""] = path.split("/");
+
   useEffect(() => {
-    const move = () => { setHash(location.hash); scrollTo(0, 0); };
+    const move = () => { setHash(location.hash); setMenu(false); };
     addEventListener("hashchange", move);
     return () => removeEventListener("hashchange", move);
   }, []);
-  const [page = "", id = ""] = hash.replace(/^#\/?/, "").split("?")[0].split("/");
-  const live = Boolean(settings?.live_ready);
+  const opened = useRef(false);
+  useEffect(() => {  // a new page starts at the top, and screen readers hear it
+    reload();
+    if (opened.current) { scrollTo(0, 0); main.current?.focus({ preventScroll: true }); }
+    opened.current = true;
+  }, [page, id, reload]);
 
-  function choose(next: Role) {
-    localStorage.setItem("role", next);
-    setRole(next);
-  }
-
-  const pages: Record<string, () => React.ReactNode> = {
-    "": () => <Dashboard role={role} />,
-    tenders: () => id ? <Tender key={id} id={id} role={role} live={live} /> : <Tenders key={hash} />,
-    assessments: () => id ? <Assessment key={id} id={id} role={role} live={live} /> : <Assessments role={role} />,
-    demo: () => <Demo role={role} live={live} model={settings?.model} />,
-    replay: () => <Replay key={id} id={id} />,
-    company: () => <Company role={role} />,
-    monitoring: () => <Monitoring />,
+  const app: App = {
+    role, lang, live: Boolean(settings?.live_ready), model: settings?.model ?? "", goodFit: settings?.good_fit ?? 0.5, showIntro: () => setIntro(true),
+    setRole: (next) => { localStorage.setItem("role", next); setRole(next); },
+    setLang: (next) => { setLang(next); changeLang(next); },
   };
-  const menuPage = page === "replay" ? "demo" : page;
+
+  const pages: Record<string, () => ReactNode> = {
+    "": () => <Overview app={app} />,
+    tenders: () => id ? <Workspace key={id} id={id} tab={tab} query={query} app={app} changed={reload} /> : <Explore key={query} start={query} app={app} />,
+    evaluations: () => <Evaluations />,
+    pending: () => <Pending app={app} />,
+    reports: () => id ? <Report key={id} id={id} app={app} /> : <Reports />,
+    company: () => <Company app={app} />,
+    demo: () => <Demo app={app} />,
+    replay: () => <Replay key={id} id={id} app={app} />,
+    monitoring: () => <Monitoring app={app} />,
+    help: () => <Help app={app} />,
+    settings: () => <Settings app={app} />,
+    assessments: () => <OldLink key={id} id={id} />,
+  };
+  const here = { replay: "demo", assessments: "evaluations" }[page] ?? page;
+  const link = (key: string, name: string, Icon: LucideIcon, count = 0) =>
+    <a key={key} href={`#/${key}`} aria-current={here === key ? "page" : undefined}><Icon size={18} aria-hidden /><span>{name}</span>{count > 0 && <b className="count">{count}</b>}</a>;
 
   return <>
-    <nav className="bar">
-      <a className="logo" href="#/">Fursa <span lang="ar">فرصة</span></a>
-      <div className="menu">{MENU.map(([key, name]) => <a key={key} href={`#/${key}`} aria-current={menuPage === key ? "page" : undefined}>{name}</a>)}</div>
-      <div className="roles" role="group" aria-label="Working as">
-        {(["analyst", "manager"] as Role[]).map((r) => <button key={r} aria-pressed={role === r} onClick={() => choose(r)}>{r === "analyst" ? "Analyst" : "Manager"}</button>)}
+    <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); main.current?.focus(); }}>{t("Skip to the content")}</a>
+    <header className="bar">
+      <button className="icon menubutton" aria-label={t("Menu")} aria-expanded={menu} onClick={() => setMenu(!menu)}><Menu size={20} aria-hidden /></button>
+      <a className="logo" href="#/"><span lang="en">Fursa</span> <span lang="ar">فرصة</span></a>
+      <div className="tools">
+        <button className="plain" lang={lang === "en" ? "ar" : "en"} onClick={() => app.setLang(lang === "en" ? "ar" : "en")}><Languages size={17} aria-hidden /> {lang === "en" ? "العربية" : "English"}</button>
+        <div className="switch" role="group" aria-label={t("Working as")}>
+          {(["analyst", "manager"] as Role[]).map((r) => <button key={r} aria-pressed={role === r} onClick={() => app.setRole(r)}>{r === "analyst" ? t("Analyst") : t("Manager")}</button>)}
+        </div>
       </div>
-    </nav>
-    <main>{(pages[page] ?? pages[""])()}</main>
-    <footer>Tender listings and laws are real public data. The company, its people, its costs and the requirement documents are fictional.</footer>
+    </header>
+    <div className={`shell ${menu ? "open" : ""}`}>
+      <nav className="menu" aria-label={t("Main menu")}>
+        {link("", t("Overview"), House)}
+        {link("tenders", t("Explore tenders"), Search)}
+        {link("evaluations", t("My evaluations"), ClipboardList)}
+        {link("pending", t("Pending decisions"), Stamp, pending?.length)}
+        {link("reports", t("Reports"), FileText)}
+        {link("company", t("Company profile"), Building2)}
+        <hr />
+        {link("demo", t("Guided demo"), PlayCircle)}
+        {link("help", t("How it works"), BookOpen)}
+        {link("monitoring", t("System monitoring"), Activity)}
+        {link("settings", t("Settings"), Settings2)}
+      </nav>
+      <div className="shade" onClick={() => setMenu(false)} />
+      <main id="main" ref={main} tabIndex={-1}>
+        {(pages[page] ?? pages[""])()}
+        <footer>{t("Tender listings and laws are real public data. The company, its people, its costs and the requirement documents are fictional.")}</footer>
+      </main>
+    </div>
+    {intro && <Intro close={() => { localStorage.setItem("intro", "seen"); setIntro(false); }} />}
   </>;
 }
 
-createRoot(document.getElementById("root")!).render(<App />);
+createRoot(document.getElementById("root")!).render(<Root />);
