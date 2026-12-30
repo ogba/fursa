@@ -12,7 +12,7 @@ Two searches work together (hybrid search):
 Qdrant is the vector database. It runs both searches and joins the two lists.
 
     at startup:       data/rules.json -> build_index() -> Qdrant
-    during a run:     question -> search_rulebook() -> the best 3 rules
+    during the work:  question -> search_rulebook() -> the best 3 rules
 """
 
 import json
@@ -24,9 +24,9 @@ from qdrant_client import QdrantClient, models
 from ..config import settings
 from ..tracing import recorder
 
-MEANING = "meaning"  # the name of the dense vector in Qdrant
-WORDS = "words"  # the name of the sparse vector in Qdrant
-CANDIDATES = 10  # how many rules each of the two searches may offer
+MEANING_VECTOR_NAME = "meaning"  # the name of the dense vector in Qdrant
+EXACT_WORDS_VECTOR_NAME = "words"  # the name of the sparse vector in Qdrant
+CANDIDATES_PER_SEARCH = 10  # how many rules each of the two searches may offer
 
 
 # ---- Things we load once and keep ----------------------------------------------
@@ -40,18 +40,18 @@ def load_rules() -> dict[str, dict]:
 
 
 @cache
-def qdrant() -> QdrantClient:
+def get_qdrant_client() -> QdrantClient:
     return QdrantClient(url=settings().qdrant_url, timeout=30)
 
 
 @cache
-def meaning_model() -> TextEmbedding:
+def get_meaning_model() -> TextEmbedding:
     """The embedding model. The first start downloads it into the state folder."""
     return TextEmbedding(settings().embedding_model, cache_dir=str(settings().state_dir / "models"))
 
 
 @cache
-def words_model() -> SparseTextEmbedding:
+def get_exact_words_model() -> SparseTextEmbedding:
     return SparseTextEmbedding("Qdrant/bm25", cache_dir=str(settings().state_dir / "models"))
 
 
@@ -60,37 +60,40 @@ def words_model() -> SparseTextEmbedding:
 
 def build_index() -> int:
     """Create the search index from scratch, and return the number of rules in it."""
-    collection = settings().qdrant_collection
+    collection_name = settings().qdrant_collection
     rules = list(load_rules().values())
 
     # Step 1: Write each rule as one text, in both languages
-    texts = [f"{rule['title']}. {rule['text']}\n{rule['title_ar']}. {rule['text_ar']}" for rule in rules]
+    rule_texts = [f"{rule['title']}. {rule['text']}\n{rule['title_ar']}. {rule['text_ar']}" for rule in rules]
 
     # Step 2: Turn every text into the two kinds of vectors
-    meaning_vectors = list(meaning_model().embed(texts))
-    word_vectors = list(words_model().embed(texts))
+    meaning_vectors = list(get_meaning_model().embed(rule_texts))
+    exact_words_vectors = list(get_exact_words_model().embed(rule_texts))
 
     # Step 3: Create an empty collection. A collection in Qdrant is like a table
-    if qdrant().collection_exists(collection):
-        qdrant().delete_collection(collection)
+    if get_qdrant_client().collection_exists(collection_name):
+        get_qdrant_client().delete_collection(collection_name)
     vector_size = len(meaning_vectors[0])
-    qdrant().create_collection(
-        collection,
-        vectors_config={MEANING: models.VectorParams(size=vector_size, distance=models.Distance.COSINE)},
-        sparse_vectors_config={WORDS: models.SparseVectorParams(modifier=models.Modifier.IDF)},
+    get_qdrant_client().create_collection(
+        collection_name,
+        vectors_config={MEANING_VECTOR_NAME: models.VectorParams(size=vector_size, distance=models.Distance.COSINE)},
+        sparse_vectors_config={EXACT_WORDS_VECTOR_NAME: models.SparseVectorParams(modifier=models.Modifier.IDF)},
     )
 
     # Step 4: Save the vectors. We save only the id of the rule with them, because we have the text ourselves
-    points = []
-    for rule, meaning_vector, word_vector in zip(rules, meaning_vectors, word_vectors, strict=True):
-        vectors = {MEANING: meaning_vector.tolist(), WORDS: models.SparseVector(**word_vector.as_object())}
-        points.append(models.PointStruct(id=rule["number"], payload={"rule": rule["id"]}, vector=vectors))
-    qdrant().upsert(collection, points=points, wait=True)
-    return len(points)
+    qdrant_points = []
+    for rule, meaning_vector, exact_words_vector in zip(rules, meaning_vectors, exact_words_vectors, strict=True):
+        vectors = {
+            MEANING_VECTOR_NAME: meaning_vector.tolist(),
+            EXACT_WORDS_VECTOR_NAME: models.SparseVector(**exact_words_vector.as_object()),
+        }
+        qdrant_points.append(models.PointStruct(id=rule["number"], payload={"rule": rule["id"]}, vector=vectors))
+    get_qdrant_client().upsert(collection_name, points=qdrant_points, wait=True)
+    return len(qdrant_points)
 
 
 def index_exists() -> bool:
-    return qdrant().collection_exists(settings().qdrant_collection)
+    return get_qdrant_client().collection_exists(settings().qdrant_collection)
 
 
 # ---- Search ----------------------------------------------------------------------
@@ -101,44 +104,48 @@ def search_rulebook(question: str) -> list[dict]:
 
     Example: search_rulebook("How much of the work can a partner do?")[0]["id"] is "RULE-3"
     """
-    how_we_search = {
+    search_details = {
         "collection": settings().qdrant_collection,
-        "search": f"hybrid: meaning (dense vectors) and exact words (BM25), {CANDIDATES} candidates each",
+        "search": f"hybrid: meaning (dense vectors) and exact words (BM25), {CANDIDATES_PER_SEARCH} candidates each",
         "embedding_model": settings().embedding_model,
         "score": "reciprocal rank fusion: it shows the order, not a percentage",
     }
     with recorder.record_step(
-        "RAG · hybrid search in the rulebook", "retriever", {"query": question}, metadata=how_we_search
-    ) as step:
+        "RAG · hybrid search in the rulebook", "retriever", {"query": question}, metadata=search_details
+    ) as trace_step:
         found_rules = []
         # Langfuse hides the scores of a list of texts. So we record one field for each rule.
-        shown = {}
-        for place, hit in enumerate(_ask_qdrant(question), start=1):
-            rule = load_rules()[hit.payload["rule"]]
+        trace_output = {}
+        for rank, search_match in enumerate(_search_qdrant(question), start=1):
+            rule = load_rules()[search_match.payload["rule"]]
             found_rules.append(rule)
-            shown[f"{place}. {rule['id']}"] = {
-                "score": round(hit.score, 4),
+            trace_output[f"{rank}. {rule['id']}"] = {
+                "score": round(search_match.score, 4),
                 "title": rule["title"],
                 "text": rule["text"],
             }
-        step.update(output=shown)
+        trace_step.update(output=trace_output)
     return found_rules
 
 
-def _ask_qdrant(question: str) -> list[models.ScoredPoint]:
+def _search_qdrant(question: str) -> list[models.ScoredPoint]:
     # Step 1: Turn the question into the same two kinds of vectors as the rules
-    meaning_vector = next(iter(meaning_model().embed([question]))).tolist()
-    word_vector = next(iter(words_model().query_embed(question)))
+    meaning_vector = next(iter(get_meaning_model().embed([question]))).tolist()
+    exact_words_vector = next(iter(get_exact_words_model().query_embed(question)))
 
     # Step 2: Search twice, and join the two lists by rank. RRF (reciprocal rank fusion) gives a
     # high place to a rule that is near the top of both lists.
-    answer = qdrant().query_points(
+    search_result = get_qdrant_client().query_points(
         settings().qdrant_collection,
         prefetch=[
-            models.Prefetch(query=meaning_vector, using=MEANING, limit=CANDIDATES),
-            models.Prefetch(query=models.SparseVector(**word_vector.as_object()), using=WORDS, limit=CANDIDATES),
+            models.Prefetch(query=meaning_vector, using=MEANING_VECTOR_NAME, limit=CANDIDATES_PER_SEARCH),
+            models.Prefetch(
+                query=models.SparseVector(**exact_words_vector.as_object()),
+                using=EXACT_WORDS_VECTOR_NAME,
+                limit=CANDIDATES_PER_SEARCH,
+            ),
         ],
         query=models.FusionQuery(fusion=models.Fusion.RRF),
         limit=settings().search_results,
     )
-    return answer.points
+    return search_result.points

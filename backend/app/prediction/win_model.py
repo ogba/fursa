@@ -4,7 +4,7 @@ It is a logistic regression from scikit-learn: a simple model that is easy to ex
 It learns from 600 mock past bids (data/past_bids). The data is invented, so the number shows
 how the method works. It says nothing about a real market.
 
-    data/past_bids/past_bids.csv -> trained_model() -> predict_win_chance() -> 63%
+    data/past_bids/past_bids.csv -> get_trained_model() -> predict_win_chance() -> 63%
 """
 
 from functools import cache
@@ -19,64 +19,66 @@ from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import OneHotEncoder, StandardScaler
 
 from ..config import settings
-from ..tracing import steps
+from ..tracing import trace_steps
 
-NUMBER_COLUMNS = ["value_millions", "similar_projects", "margin_pct", "partner"]
+NUMERIC_COLUMNS = ["value_millions", "similar_projects", "margin_pct", "partner"]
 
 
-class TrainedModel(NamedTuple):
+class TrainedWinModel(NamedTuple):
     pipeline: Pipeline
-    score: float  # how good it is on bids it never saw (ROC AUC): 0.5 is guessing, 1 is perfect
+    score_on_unseen_bids: float  # how good it is on bids it never saw (ROC AUC): 0.5 is guessing, 1 is perfect
     number_of_bids: int
 
 
 @cache  # train once, in under a second, and then keep the model in memory
-def trained_model() -> TrainedModel:
+def get_trained_model() -> TrainedWinModel:
     # Step 1: Read the past bids
-    bids = pd.read_csv(settings().data_dir / "past_bids" / "past_bids.csv")
+    past_bids = pd.read_csv(settings().data_dir / "past_bids" / "past_bids.csv")
 
     # Step 2: Keep 25% of the bids for the test. The model must not see them while it learns
-    learning_bids, test_bids = train_test_split(bids, test_size=0.25, random_state=1, stratify=bids["won"])
+    training_bids, test_bids = train_test_split(past_bids, test_size=0.25, random_state=1, stratify=past_bids["won"])
 
     # Step 3: Prepare the columns. A model needs numbers of a similar size:
     # the field ("AI", "Cloud") becomes yes/no columns, and the numbers get the same scale
     prepare_columns = make_column_transformer(
         (OneHotEncoder(handle_unknown="ignore"), ["field"]),
-        (StandardScaler(), NUMBER_COLUMNS),
+        (StandardScaler(), NUMERIC_COLUMNS),
     )
 
     # Step 4: Learn
     pipeline = make_pipeline(prepare_columns, LogisticRegression())
-    pipeline.fit(learning_bids, learning_bids["won"])
+    pipeline.fit(training_bids, training_bids["won"])
 
     # Step 5: Test it on the bids it never saw
-    predicted = pipeline.predict_proba(test_bids)[:, 1]
-    score = round(roc_auc_score(test_bids["won"], predicted), 2)
-    return TrainedModel(pipeline, score, len(bids))
+    predicted_chances = pipeline.predict_proba(test_bids)[:, 1]
+    score_on_unseen_bids = round(roc_auc_score(test_bids["won"], predicted_chances), 2)
+    return TrainedWinModel(pipeline, score_on_unseen_bids, len(past_bids))
 
 
 def predict_win_chance(
-    field: str, contract_value: float, similar_projects: int, margin_pct: float, with_partner: bool
+    tender_field: str, contract_value: float, similar_project_count: int, margin_pct: float, with_partner: bool
 ) -> dict:
     """The chance to win one tender. The predict_win_chance tool uses this.
 
     Example: predict_win_chance("AI", 3_000_000, 4, 20, False)["win_chance_pct"] is a number from 0 to 100
     """
-    model = trained_model()
-    facts = {
-        "field": field,
+    trained_model = get_trained_model()
+    model_input = {
+        "field": tender_field,
         "value_millions": contract_value / 1_000_000,
-        "similar_projects": similar_projects,
+        "similar_projects": similar_project_count,
         "margin_pct": margin_pct,
         "partner": int(with_partner),
     }
     # The model gives two chances: [lost, won]. We take the second one
-    chance = float(model.pipeline.predict_proba(pd.DataFrame([facts]))[0, 1])
+    win_chance = float(trained_model.pipeline.predict_proba(pd.DataFrame([model_input]))[0, 1])
 
-    steps.record_prediction(facts, chance, model.score, model.number_of_bids)
+    trace_steps.record_prediction(
+        model_input, win_chance, trained_model.score_on_unseen_bids, trained_model.number_of_bids
+    )
     return {
-        "win_chance_pct": round(chance * 100),
-        "similar_projects": similar_projects,
-        "learned_from": f"{model.number_of_bids} mock past bids",
-        "score_on_unseen_bids": model.score,
+        "win_chance_pct": round(win_chance * 100),
+        "similar_projects": similar_project_count,
+        "learned_from": f"{trained_model.number_of_bids} mock past bids",
+        "score_on_unseen_bids": trained_model.score_on_unseen_bids,
     }

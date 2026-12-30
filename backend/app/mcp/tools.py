@@ -29,7 +29,7 @@ from .tool_inputs import (
     TenderId,
 )
 
-MOST_REQUIREMENTS = 8
+MAXIMUM_REQUIREMENTS = 8
 
 
 # ---- Read the tender and the rules ------------------------------------------------
@@ -41,9 +41,9 @@ def read_tender(tender_id: TenderId) -> dict:
     company = company_store.get_company()
 
     # The other tools find only exact names. So we tell the agent which names our records use
-    skills_by_job: dict[str, set] = {}
-    for person in company["employees"]:
-        skills_by_job.setdefault(person["role"], set()).update(person["skills"])
+    skills_by_role: dict[str, set] = {}
+    for employee in company["employees"]:
+        skills_by_role.setdefault(employee["role"], set()).update(employee["skills"])
     project_fields = set()
     for project in company["projects"]:
         project_fields.update(project["fields"])
@@ -55,18 +55,18 @@ def read_tender(tender_id: TenderId) -> dict:
         "document": tender["document"].replace("\f", "\n"),  # \f marks a new page. The agent does not need it
         "requirements": tender_store.get_requirements(tender),
         "our_records": {
-            "jobs_and_skills": {job: sorted(skills) for job, skills in skills_by_job.items()},
+            "jobs_and_skills": {role: sorted(skills) for role, skills in skills_by_role.items()},
             "project_fields": sorted(project_fields),
-            "certificates_we_or_partners_have": company_store.known_certificates(),
+            "certificates_we_or_partners_have": company_store.list_known_certificates(),
         },
     }
 
 
 def note_requirements(tender_id: TenderId, quotes: RequirementQuotes) -> dict:
     """List what the bidder must have, when read_tender finds no requirements. Each passage gets a number: M1, M2..."""
-    if not quotes or len(quotes) > MOST_REQUIREMENTS:
+    if not quotes or len(quotes) > MAXIMUM_REQUIREMENTS:
         raise ValueError("Choose between 1 and 8 requirements, the most important ones.")
-    return {"requirements": tender_store.note_requirements(tender_id, quotes)}
+    return {"requirements": tender_store.save_noted_requirements(tender_id, quotes)}
 
 
 def search_rules(query: RuleQuestion) -> dict:
@@ -89,34 +89,34 @@ def check_certificates(tender_id: TenderId, requirement_id: RequirementId, certi
         raise ValueError("Name at least one certificate.")
 
     our_certificates = company_store.get_company()["certifications"]
-    results = []
-    for wanted in certificates:
+    check_results = []
+    for wanted_certificate in certificates:
         valid_until = None
-        for ours in our_certificates:
-            if names_match(ours["name"], wanted):
-                valid_until = ours["valid_until"]
+        for our_certificate in our_certificates:
+            if names_match(our_certificate["name"], wanted_certificate):
+                valid_until = our_certificate["valid_until"]
                 break
         is_valid = valid_until is not None and date.fromisoformat(valid_until) >= date.today()
-        results.append({"certificate": wanted, "valid_until": valid_until, "valid": is_valid})
-    return {"met": all(result["valid"] for result in results), "certificates": results}
+        check_results.append({"certificate": wanted_certificate, "valid_until": valid_until, "valid": is_valid})
+    return {"met": all(check_result["valid"] for check_result in check_results), "certificates": check_results}
 
 
 def check_team(tender_id: TenderId, requirement_id: RequirementId, people: list[RoleCount]) -> dict:
     """Check if enough of our people are free for one requirement."""
     _get_requirement_text(tender_id, requirement_id)
-    results = []
-    for need in people:
-        free_people = company_store.names_of_free_people(need.role)
-        results.append(
+    check_results = []
+    for needed_role in people:
+        available_names = company_store.list_names_of_available_people(needed_role.role)
+        check_results.append(
             {
-                "role": need.role,
-                "needed": need.people,
-                "free": len(free_people),
-                "names": free_people[: need.people],
+                "role": needed_role.role,
+                "needed": needed_role.people,
+                "free": len(available_names),
+                "names": available_names[: needed_role.people],
             }
         )
-    enough_people = all(result["free"] >= result["needed"] for result in results)
-    return {"met": bool(results) and enough_people, "roles": results}
+    enough_people = all(check_result["free"] >= check_result["needed"] for check_result in check_results)
+    return {"met": bool(check_results) and enough_people, "roles": check_results}
 
 
 def check_projects(tender_id: TenderId, requirement_id: RequirementId, field: str, projects_needed: int) -> dict:
@@ -146,17 +146,17 @@ def find_partner(
     bidder_must_hold_it = any(phrase in requirement_text for phrase in bidder_only_phrases)
 
     # Step 2: Look for partners that have what we miss
-    share_limit = settings().partner_limit_pct
+    share_limit_pct = settings().partner_limit_pct
     something_is_missing = bool(certificates or people)
-    results = []
+    check_results = []
     for partner in company_store.get_company()["partners"]:
         covers_the_gap = _partner_has_certificates(partner, certificates) and _partner_has_people(partner, people)
         if not something_is_missing or not covers_the_gap:
             continue
 
         # Step 3: Check that the partner is free, and that the rules allow its share of the work
-        share_allowed = partner["share_pct"] <= share_limit
-        results.append(
+        share_allowed = partner["share_pct"] <= share_limit_pct
+        check_results.append(
             {
                 "partner_id": partner["id"],
                 "name": partner["name"],
@@ -167,8 +167,8 @@ def find_partner(
             }
         )
     return {
-        "partners": results,
-        "share_limit_pct": share_limit,
+        "partners": check_results,
+        "share_limit_pct": share_limit_pct,
         "rule_id": settings().partner_rule,
         "bidder_must_hold_it": bidder_must_hold_it,
     }
@@ -186,7 +186,7 @@ def calculate_profit(
 ) -> dict:
     """Work out cost, profit and margin with our standard team. Leave out people that a partner supplies."""
     standard_option = company_store.get_company()["finance"]["delivery_options"][0]
-    team_as_dicts = [member.model_dump() for member in team]
+    team_as_dicts = [team_member.model_dump() for team_member in team]
     return calculate_cost(tender_id, team_as_dicts, contract_value, other_costs, partner_id, standard_option)
 
 
@@ -198,10 +198,10 @@ def compare_ways_to_deliver(
     partner_id: PartnerId,
 ) -> dict:
     """Try every way to deliver the work, to see which one gives the best profit. Use it when the margin is too low."""
-    team_as_dicts = [member.model_dump() for member in team]
+    team_as_dicts = [team_member.model_dump() for team_member in team]
     calculations = []
-    for option in company_store.get_company()["finance"]["delivery_options"]:
-        calculation = calculate_cost(tender_id, team_as_dicts, contract_value, other_costs, partner_id, option)
+    for delivery_option in company_store.get_company()["finance"]["delivery_options"]:
+        calculation = calculate_cost(tender_id, team_as_dicts, contract_value, other_costs, partner_id, delivery_option)
         calculations.append(calculation)
     return {"ways": calculations}
 
@@ -209,8 +209,8 @@ def compare_ways_to_deliver(
 def predict_win_chance(tender_id: TenderId, contract_value: float, margin_pct: float, with_partner: bool) -> dict:
     """Ask the prediction model how likely we are to win. It learned from our past bids. Use it after the profit is known."""
     field = tender_store.get_tender(tender_id)["field"]
-    similar_projects = len(_finished_projects_in(field))
-    return win_model.predict_win_chance(field, contract_value, similar_projects, margin_pct, with_partner)
+    similar_project_count = len(_finished_projects_in(field))
+    return win_model.predict_win_chance(field, contract_value, similar_project_count, margin_pct, with_partner)
 
 
 # ---- Small helpers. These are not tools: the agent can't see them -----------------------------
@@ -227,29 +227,31 @@ def _get_requirement_text(tender_id: str, requirement_id: str) -> str:
 
 def _finished_projects_in(field: str) -> list[dict]:
     """Our finished projects with this word in one of their fields. "AI" also finds "Generative AI"."""
-    found = []
+    similar_projects = []
     for project in company_store.get_company()["projects"]:
         is_similar = any(field.lower() in project_field.lower() for project_field in project["fields"])
         if project["completed"] and is_similar:
-            found.append(project)
-    return found
+            similar_projects.append(project)
+    return similar_projects
 
 
 def _partner_has_certificates(partner: dict, certificates: list[str]) -> bool:
-    for wanted in certificates:
-        if not any(names_match(held, wanted) for held in partner["certifications"]):
+    for wanted_certificate in certificates:
+        if not any(
+            names_match(partner_certificate, wanted_certificate) for partner_certificate in partner["certifications"]
+        ):
             return False
     return True
 
 
 def _partner_has_people(partner: dict, people: list[RoleCount]) -> bool:
     """Does the partner have the people that we are missing?"""
-    for need in people:
-        missing = need.people - len(company_store.names_of_free_people(need.role))
-        offered = 0
-        for role, count in partner["team"].items():
-            if names_match(role, need.role.rstrip("s")):
-                offered += count
-        if offered < missing:
+    for needed_role in people:
+        missing_people = needed_role.people - len(company_store.list_names_of_available_people(needed_role.role))
+        offered_people = 0
+        for role, people_count in partner["team"].items():
+            if names_match(role, needed_role.role.rstrip("s")):
+                offered_people += people_count
+        if offered_people < missing_people:
             return False
     return True

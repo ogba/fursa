@@ -13,13 +13,13 @@ from pathlib import Path
 import openai
 
 from ..config import settings
-from ..tracing import steps
+from ..tracing import trace_steps
 from .errors import AgentStopped
 from .tool_definitions import get_tool_definitions
 
 
 @cache  # one client for the whole app: it keeps the connection open
-def openai_client() -> openai.OpenAI:
+def get_openai_client() -> openai.OpenAI:
     return openai.OpenAI(
         api_key=settings().openai_api_key.get_secret_value(),
         base_url=settings().openai_base_url,
@@ -28,49 +28,49 @@ def openai_client() -> openai.OpenAI:
     )
 
 
-def ask_openai(conversation: list[dict], run_id: str) -> dict:
+def ask_openai_for_next_action(conversation_history: list[dict], evaluation_id: str) -> dict:
     """Send the conversation to OpenAI, and get the next tool calls.
 
     Example of the result:
-        {"items": [{"type": "function_call", "name": "read_tender", "call_id": "...", "arguments": "{...}"}],
-         "usage": {"input": 2100, "cached": 1800, "output": 45}}
+        {"new_conversation_items": [{"type": "function_call", "name": "read_tender", "call_id": "...", "arguments": "{...}"}],
+         "token_usage": {"input": 2100, "cached": 1800, "output": 45}}
     """
     # Step 1: Put the prompt, the conversation and the tools together
-    request = _create_request(conversation)
-    title = steps.title_of_openai_call(run_id, conversation)
-    with steps.open_openai_call(title, request) as step:
+    request = _create_request(conversation_history)
+    trace_title = trace_steps.title_of_openai_call(evaluation_id, conversation_history)
+    with trace_steps.open_openai_call(trace_title, request) as trace_step:
         # Step 2: Send it. OpenAI selects a tool and fills in its input
         raw_response = _send_request(request)
         response = raw_response.parse()
-        items = [item.model_dump(mode="json", exclude_none=True) for item in response.output]
+        new_conversation_items = [item.model_dump(mode="json", exclude_none=True) for item in response.output]
 
         # Step 3: Show the response in Langfuse
-        steps.add_openai_response(step, title, raw_response, response, items)
+        trace_steps.add_openai_response(trace_step, trace_title, raw_response, response, new_conversation_items)
 
         # Step 4: An answer that was cut off is not useful
         if response.status != "completed":
-            reason = response.incomplete_details.reason if response.incomplete_details else response.status
-            raise AgentStopped(f"OpenAI stopped before it finished ({reason}). Press Continue to try again.")
+            incomplete_reason = response.incomplete_details.reason if response.incomplete_details else response.status
+            raise AgentStopped(f"OpenAI stopped before it finished ({incomplete_reason}). Press Continue to try again.")
 
-    usage = {
+    token_usage = {
         "input": response.usage.input_tokens,
         "cached": response.usage.input_tokens_details.cached_tokens,
         "output": response.usage.output_tokens,
     }
-    return {"items": items, "usage": usage}
+    return {"new_conversation_items": new_conversation_items, "token_usage": token_usage}
 
 
 def read_instructions() -> str:
     """The prompt. It is in instructions.md, so you can change it without touching the code."""
-    text = Path(__file__).with_name("instructions.md").read_text()
-    return text.replace("{max_price_rise_pct}", f"{settings().max_price_rise_pct:g}")
+    instructions = Path(__file__).with_name("instructions.md").read_text()
+    return instructions.replace("{max_price_rise_pct}", f"{settings().max_price_rise_pct:g}")
 
 
-def _create_request(conversation: list[dict]) -> dict:
+def _create_request(conversation_history: list[dict]) -> dict:
     return {
         "model": settings().openai_model,
         "instructions": read_instructions(),
-        "input": conversation,
+        "input": conversation_history,
         "tools": get_tool_definitions(),
         "tool_choice": "required",  # the model must always call a tool, also to hand in the answer
         "parallel_tool_calls": True,  # it may ask for several tools at once, to save time
@@ -85,14 +85,14 @@ def _create_request(conversation: list[dict]) -> dict:
 
 def _send_request(request: dict):
     """One request to OpenAI. Every error becomes a sentence that tells a person what to do."""
-    model = request["model"]
+    model_name = request["model"]
     try:
         # The "raw" response also says how often the library had to retry
-        return openai_client().responses.with_raw_response.create(**request)
+        return get_openai_client().responses.with_raw_response.create(**request)
     except openai.AuthenticationError as error:
         raise AgentStopped("OpenAI did not accept the API key. Check OPENAI_API_KEY in the .env file.") from error
     except (openai.PermissionDeniedError, openai.NotFoundError) as error:
-        raise AgentStopped(f"This OpenAI key can't use the model {model}. Check OPENAI_MODEL.") from error
+        raise AgentStopped(f"This OpenAI key can't use the model {model_name}. Check OPENAI_MODEL.") from error
     except openai.RateLimitError as error:
         raise AgentStopped(
             "OpenAI says the limit or credit is used up. Check your balance, then press Continue."

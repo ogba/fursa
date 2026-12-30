@@ -3,60 +3,63 @@
 LangGraph gives this state to every step, and saves it in PostgreSQL after every step.
 A step does not change the state itself. It returns the fields that are new.
 
-Keep the names of the fields: saved runs use them, so a new name would break old runs.
+LangGraph saves each field under its name. If you rename a field, evaluations that are already saved
+need the same change: see checkpoint_migration.py.
 """
 
 from typing import TypedDict
 
 from ..database import company_store, tender_store
-from . import notebook
+from .tool_evidence import create_empty_evidence
 
 
 class AgentState(TypedDict):
-    run_id: str
-    mode: str  # "live" (AI model) or "offline" (built-in rules)
-    case: dict  # facts for the built-in rules: the tender, our free people, our partners
-    items: list[dict]  # the conversation, in OpenAI's format: messages, tool calls and tool results
-    book: dict  # the notebook: what the tools found (see notebook.py)
-    turns: int  # how many times the agent has thought. There is a limit
-    returns: int  # how many times the guardrails refused the answer. There is a limit
-    result: dict | None  # the accepted answer
-    question: str  # what the person asked with "look again", until the agent has acted on it
+    evaluation_id: str
+    execution_mode: str  # "live" (AI model) or "offline" (built-in rules)
+    tender_and_company_context: dict  # facts for the built-in rules (see _create_context below)
+    conversation_history: list[dict]  # in OpenAI's format: messages, tool calls and tool results
+    tool_evidence: dict  # what the tools found (see tool_evidence.py)
+    agent_iteration_count: int  # how many times the agent has chosen a next action. There is a limit
+    validation_rejection_count: int  # how many times the guardrails refused the answer. There is a limit
+    final_recommendation: dict | None  # the accepted answer
+    manager_investigation_request: str  # what the manager asked with "look again", until the agent acts on it
 
 
-def create_start_state(run_id: str, mode: str, tender_id: str) -> AgentState:
-    """The state of a new run: one question, and an empty notebook."""
+def create_initial_state(evaluation_id: str, execution_mode: str, tender_id: str) -> AgentState:
+    """The state of a new evaluation: one question, and no evidence yet."""
     tender = tender_store.get_tender(tender_id)
     company = company_store.get_company()
-
-    case = {
-        "tender_id": tender_id,
-        "document": tender["document"],
-        "requirements": tender_store.get_requirements(tender),
-        "free_people": _count_free_people(company),
-        "partner_names": {partner["id"]: partner["name"] for partner in company["partners"]},
-        "known_certificates": company_store.known_certificates(),
-    }
     first_message = f"Should {company['profile']['name']} bid for tender {tender_id}?"
     return {
-        "run_id": run_id,
-        "mode": mode,
-        "case": case,
-        "items": [{"role": "user", "content": first_message}],
-        "book": notebook.new_notebook(),
-        "turns": 0,
-        "returns": 0,
-        "result": None,
-        "question": "",
+        "evaluation_id": evaluation_id,
+        "execution_mode": execution_mode,
+        "tender_and_company_context": _create_context(tender, company),
+        "conversation_history": [{"role": "user", "content": first_message}],
+        "tool_evidence": create_empty_evidence(),
+        "agent_iteration_count": 0,
+        "validation_rejection_count": 0,
+        "final_recommendation": None,
+        "manager_investigation_request": "",
     }
 
 
-def _count_free_people(company: dict) -> dict[str, int]:
+def _create_context(tender: dict, company: dict) -> dict:
+    return {
+        "tender_id": tender["id"],
+        "document_text": tender["document"],
+        "requirements": tender_store.get_requirements(tender),
+        "available_people_by_role": _count_available_people(company),
+        "partner_names_by_id": {partner["id"]: partner["name"] for partner in company["partners"]},
+        "known_certificates": company_store.list_known_certificates(),
+    }
+
+
+def _count_available_people(company: dict) -> dict[str, int]:
     """Example: {"AI Engineer": 3, "Project Manager": 0}"""
-    free_people: dict[str, int] = {}
-    for person in company["employees"]:
-        role = person["role"]
-        free_people.setdefault(role, 0)
-        if person["available"]:
-            free_people[role] += 1
-    return free_people
+    available_people_by_role: dict[str, int] = {}
+    for employee in company["employees"]:
+        role = employee["role"]
+        available_people_by_role.setdefault(role, 0)
+        if employee["available"]:
+            available_people_by_role[role] += 1
+    return available_people_by_role

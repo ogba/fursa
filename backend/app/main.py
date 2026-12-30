@@ -19,7 +19,7 @@ from fastapi.staticfiles import StaticFiles
 from . import setup
 from .api import company, runs, system, tenders
 from .config import settings
-from .database import run_store
+from .database import evaluation_store
 from .mcp.client import McpServerDown
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
@@ -29,7 +29,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 async def prepare_app(_: FastAPI):
     """FastAPI runs the part before "yield" when the server starts."""
     setup.main()
-    run_store.mark_interrupted_runs_as_stopped()
+    evaluation_store.mark_interrupted_evaluations_as_stopped()
     yield
 
 
@@ -41,7 +41,7 @@ app.include_router(system.router, prefix="/api")
 
 
 @app.exception_handler(McpServerDown)
-def tools_are_down(_: Request, error: McpServerDown) -> JSONResponse:
+def answer_when_tools_are_down(_: Request, error: McpServerDown) -> JSONResponse:
     """If any address needs the MCP server and it is off, the screen gets a clear message."""
     return JSONResponse({"detail": str(error)}, 503)
 

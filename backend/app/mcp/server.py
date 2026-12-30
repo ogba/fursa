@@ -28,19 +28,19 @@ def with_clear_errors(tool: Callable) -> Callable:
     """
 
     @wraps(tool)  # keeps the name, the description and the input types: the library reads them
-    def run_tool(**arguments):
+    def run_tool_with_clear_errors(**arguments):
         try:
             return tool(**arguments)
         except ValueError as error:
             raise ToolError(str(error)) from error
 
-    return run_tool
+    return run_tool_with_clear_errors
 
 
 async def keep_trace_labels(request, handle_request):
     """Runs around every request. It keeps our steps in the same Langfuse trace as the app.
 
-    The app sends labels with each call: which run it belongs to, and what must stay hidden.
+    The app sends labels with each call: which evaluation it belongs to, and what must stay hidden.
     Without this, the words of a private tender could reach Langfuse from this server.
     """
     with recorder.use_labels_from_app(request.meta):
@@ -70,9 +70,9 @@ server.add_tool(with_clear_errors(tools.predict_win_chance))
 
 def main() -> None:
     # Load the models before the first call, so the first call is fast
-    rulebook.meaning_model()
-    rulebook.words_model()
-    win_model.trained_model()
+    rulebook.get_meaning_model()
+    rulebook.get_exact_words_model()
+    win_model.get_trained_model()
 
     # Step 3: Wait for calls over HTTP
     host = os.environ.get("MCP_HOST", "127.0.0.1")

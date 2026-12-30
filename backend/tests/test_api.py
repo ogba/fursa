@@ -18,20 +18,20 @@ def web():
 
 def test_choose_watch_decide_and_download(web, analyse):
     assert len(web.get("/api/tenders").json()) == 9
-    run_id = analyse("T-101")
-    feed = web.get(f"/api/runs/{run_id}/events").text
+    evaluation_id = analyse("T-101")
+    feed = web.get(f"/api/runs/{evaluation_id}/events").text
     assert "read_tender" in feed and "event: done" in feed
-    assert web.post(f"/api/runs/{run_id}/decide", json={"action": "reject", "note": " "}).status_code == 422
-    assert web.post(f"/api/runs/{run_id}/decide", json={"action": "approve"}).json()["status"] == "approved"
-    file = web.get(f"/api/runs/{run_id}/download").json()
+    assert web.post(f"/api/runs/{evaluation_id}/decide", json={"action": "reject", "note": " "}).status_code == 422
+    assert web.post(f"/api/runs/{evaluation_id}/decide", json={"action": "approve"}).json()["status"] == "approved"
+    file = web.get(f"/api/runs/{evaluation_id}/download").json()
     assert file["tender"]["document"] and file["steps"] and file["run"]["result"]
 
 
 def test_history_knows_the_last_result(web, analyse):
     analyse("T-104")
-    second = analyse("T-104")
-    assert web.get(f"/api/runs/{second}").json()["previous"]["decision"] == "raise_price"
-    assert [r["number"] for r in web.get("/api/runs").json()] == [2, 1]
+    second_evaluation_id = analyse("T-104")
+    assert web.get(f"/api/runs/{second_evaluation_id}").json()["previous"]["decision"] == "raise_price"
+    assert [evaluation["number"] for evaluation in web.get("/api/runs").json()] == [2, 1]
 
 
 def test_your_own_file(web):
@@ -80,7 +80,7 @@ def test_you_can_change_the_money_rules(web, analyse):
     assert web.put("/api/company/finance", json=rules | {"min_margin_pct": 30}).status_code == 422
     assert web.put("/api/company/finance", json=rules | {"overhead_pct": -1}).status_code == 422
     web.put("/api/company/finance", json=rules | {"min_margin_pct": 45, "target_margin_pct": 45})
-    run_id = analyse("T-101")
-    assert web.get(f"/api/runs/{run_id}").json()["result"]["decision"] != "bid"
+    evaluation_id = analyse("T-101")
+    assert web.get(f"/api/runs/{evaluation_id}").json()["result"]["decision"] != "bid"
     setup.main()  # a restart keeps your numbers
     assert web.get("/api/company").json()["finance"]["min_margin_pct"] == 45

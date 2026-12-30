@@ -1,4 +1,7 @@
-"""Runs: start the agent, follow it live, decide, and look back."""
+"""Evaluations: start the agent, follow it live, decide, and look back.
+
+The addresses and the JSON keep the short word "run", because the screens use them.
+"""
 
 import asyncio
 import json
@@ -8,9 +11,9 @@ from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from ..agent import run_manager
-from ..database import event_store, run_store, tender_store
-from ..database.tables import Run
+from ..agent import evaluation_manager
+from ..database import evaluation_store, event_store, tender_store
+from ..database.tables import Evaluation
 from ..tracing import recorder
 
 router = APIRouter()
@@ -18,113 +21,115 @@ router = APIRouter()
 SECONDS_BETWEEN_UPDATES = 0.25
 
 
-class NewRun(BaseModel):
+class NewEvaluationRequest(BaseModel):
     tender_id: str
     mode: Literal["live", "offline"]
 
 
-class Decision(BaseModel):
+class ManagerDecisionRequest(BaseModel):
     action: Literal["approve", "reject", "look_again"]
     note: str = Field(default="", max_length=1000)
 
 
-# ---- Look at runs ------------------------------------------------------------------
+# ---- Look at evaluations ------------------------------------------------------------------
 
 
 @router.get("/runs")
-def list_runs() -> list[dict]:
-    """Every run, the newest first, with the name and the logo of its tender."""
-    tenders = {tender["id"]: tender for tender in tender_store.list_tenders()}
-    rows = []
-    for row in run_summaries():
-        tender = tenders[row["tender_id"]]
+def list_evaluations() -> list[dict]:
+    """Every evaluation, the newest first, with the name and the logo of its tender."""
+    tenders_by_id = {tender["id"]: tender for tender in tender_store.list_tenders()}
+    evaluations_with_tender = []
+    for evaluation in list_evaluation_summaries():
+        tender = tenders_by_id[evaluation["tender_id"]]
         for field in ("title", "title_ar", "agency", "agency_ar", "logo"):
-            row[field] = tender.get(field)
-        rows.append(row)
-    return rows
+            evaluation[field] = tender.get(field)
+        evaluations_with_tender.append(evaluation)
+    return evaluations_with_tender
 
 
-@router.get("/runs/{run_id}")
-def get_run(run_id: str) -> dict:
-    run = _find_run(run_id)
-    return _summary(run) | {
-        "previous": _previous_run(run),
-        "result": run.result,
-        "usage": run.usage,
-        "error": run.error,
-        "decisions": run.decisions,
-        "trace": recorder.trace_link(run_id),
+@router.get("/runs/{evaluation_id}")
+def get_evaluation(evaluation_id: str) -> dict:
+    evaluation = _find_evaluation(evaluation_id)
+    return _summarize_evaluation(evaluation) | {
+        "previous": _find_previous_evaluation(evaluation),
+        "result": evaluation.final_recommendation,
+        "usage": evaluation.token_usage,
+        "error": evaluation.error_message,
+        "decisions": evaluation.manager_decisions,
+        "trace": recorder.trace_link(evaluation_id),
     }
 
 
-@router.get("/runs/{run_id}/download")
-def download(run_id: str) -> JSONResponse:
-    """Everything about one run in one file: the tender, the answer, the decisions and every step."""
-    run = get_run(run_id)
-    everything = {
+@router.get("/runs/{evaluation_id}/download")
+def download_evaluation(evaluation_id: str) -> JSONResponse:
+    """Everything about one evaluation in one file: the tender, the answer, the decisions and every step."""
+    evaluation = get_evaluation(evaluation_id)
+    download_content = {
         "note": "Our company, the rules and the past bids are mock data.",
-        "tender": tender_store.get_tender(run["tender_id"]),
-        "run": run,
-        "steps": event_store.list_events(run_id),
+        "tender": tender_store.get_tender(evaluation["tender_id"]),
+        "run": evaluation,
+        "steps": event_store.list_events(evaluation_id),
     }
-    file_name = f"fursa-{run['tender_id']}-run-{run['number']}.json"
-    return JSONResponse(everything, headers={"Content-Disposition": f'attachment; filename="{file_name}"'})
+    file_name = f"fursa-{evaluation['tender_id']}-run-{evaluation['number']}.json"
+    return JSONResponse(download_content, headers={"Content-Disposition": f'attachment; filename="{file_name}"'})
 
 
 # ---- Start, continue and decide --------------------------------------------------------
 
 
 @router.post("/runs")
-def start(body: NewRun) -> dict:
-    run_id = run_manager.create_run(body.tender_id, body.mode)
-    run_manager.begin_run(run_id)
-    return {"id": run_id}
+def start_evaluation(request_body: NewEvaluationRequest) -> dict:
+    evaluation_id = evaluation_manager.create_evaluation(request_body.tender_id, request_body.mode)
+    evaluation_manager.start_evaluation(evaluation_id)
+    return {"id": evaluation_id}
 
 
-@router.post("/runs/{run_id}/continue")
-def resume(run_id: str) -> dict:
-    run_manager.continue_run(run_id)
-    return get_run(run_id)
+@router.post("/runs/{evaluation_id}/continue")
+def continue_evaluation(evaluation_id: str) -> dict:
+    evaluation_manager.continue_evaluation(evaluation_id)
+    return get_evaluation(evaluation_id)
 
 
-@router.post("/runs/{run_id}/decide")
-def decide(run_id: str, body: Decision) -> dict:
-    note = body.note.strip()
-    if body.action != "approve" and not note:
+@router.post("/runs/{evaluation_id}/decide")
+def decide_on_evaluation(evaluation_id: str, request_body: ManagerDecisionRequest) -> dict:
+    note = request_body.note.strip()
+    if request_body.action != "approve" and not note:
         raise HTTPException(422, "Please write a short note first.")
-    run_manager.decide(run_id, body.action, note)
-    return get_run(run_id)
+    evaluation_manager.apply_manager_decision(evaluation_id, request_body.action, note)
+    return get_evaluation(evaluation_id)
 
 
-# ---- Follow a run live --------------------------------------------------------------------
+# ---- Follow an evaluation live --------------------------------------------------------------------
 
 
-@router.get("/runs/{run_id}/events")
-async def stream(run_id: str, request: Request, last_event_id: Annotated[int, Header()] = 0) -> StreamingResponse:
+@router.get("/runs/{evaluation_id}/events")
+async def stream_events(
+    evaluation_id: str, request: Request, last_event_id: Annotated[int, Header()] = 0
+) -> StreamingResponse:
     """Live updates. A browser that reconnects sends the last id it saw and misses nothing.
 
     This is SSE (server-sent events): one long answer, and we add a line for every new event.
     """
-    await asyncio.to_thread(_find_run, run_id)  # gives a 404 before the stream starts
+    await asyncio.to_thread(_find_evaluation, evaluation_id)  # gives a 404 before the stream starts
     return StreamingResponse(
-        _send_events(run_id, request, last_event_id),
+        _send_events(evaluation_id, request, last_event_id),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
 
 
-async def _send_events(run_id: str, request: Request, last_id: int):
-    """Send every new event, until the run does not work any more or the browser leaves."""
+async def _send_events(evaluation_id: str, request: Request, last_sent_event_id: int):
+    """Send every new event, until the evaluation does not work any more or the browser leaves."""
     while not await request.is_disconnected():
         # Read the status before the events. The other way round, we could miss the last ones.
         # to_thread: the database call waits in another thread, so the server can help other people
-        run = await asyncio.to_thread(_find_run, run_id)
-        new_events = await asyncio.to_thread(event_store.list_events, run_id, last_id)
+        evaluation = await asyncio.to_thread(_find_evaluation, evaluation_id)
+        new_events = await asyncio.to_thread(event_store.list_events, evaluation_id, last_sent_event_id)
         for event in new_events:
-            last_id = event["id"]
-            yield f"id: {last_id}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
-        if run.status != "running":
-            yield f"event: done\ndata: {run.status}\n\n"
+            last_sent_event_id = event["id"]
+            yield f"id: {last_sent_event_id}\ndata: {json.dumps(event, ensure_ascii=False)}\n\n"
+        if evaluation.status != "running":
+            yield f"event: done\ndata: {evaluation.status}\n\n"
             return
         await asyncio.sleep(SECONDS_BETWEEN_UPDATES)
 
@@ -132,37 +137,40 @@ async def _send_events(run_id: str, request: Request, last_id: int):
 # ---- Small helpers ---------------------------------------------------------------------------
 
 
-def run_summaries() -> list[dict]:
-    """The short version of every run, the newest first."""
-    return [_summary(run) for run in run_store.list_runs()]
+def list_evaluation_summaries() -> list[dict]:
+    """The short version of every evaluation, the newest first."""
+    return [_summarize_evaluation(evaluation) for evaluation in evaluation_store.list_evaluations()]
 
 
-def _find_run(run_id: str) -> Run:
-    run = run_store.get_run(run_id)
-    if not run:
+def _find_evaluation(evaluation_id: str) -> Evaluation:
+    evaluation = evaluation_store.get_evaluation(evaluation_id)
+    if not evaluation:
         raise HTTPException(404, "I can't find that run.")
-    return run
+    return evaluation
 
 
-def _summary(run: Run) -> dict:
-    """The short version of a run, for the lists."""
-    decision = run.result["decision"] if run.result else None
+def _summarize_evaluation(evaluation: Evaluation) -> dict:
+    """The short version of an evaluation, for the lists."""
+    decision = evaluation.final_recommendation["decision"] if evaluation.final_recommendation else None
     return {
-        "id": run.id,
-        "tender_id": run.tender_id,
-        "number": run.number,
-        "status": run.status,
-        "mode": run.mode,
-        "created_at": run.created_at.isoformat(),
-        "seconds": run.seconds,
+        "id": evaluation.id,
+        "tender_id": evaluation.tender_id,
+        "number": evaluation.analysis_number,
+        "status": evaluation.status,
+        "mode": evaluation.execution_mode,
+        "created_at": evaluation.created_at.isoformat(),
+        "seconds": evaluation.working_seconds,
         "decision": decision,
     }
 
 
-def _previous_run(run: Run) -> dict | None:
+def _find_previous_evaluation(evaluation: Evaluation) -> dict | None:
     """The last analysis of the same tender that had a result, so the screen can compare."""
-    for other in run_summaries():
-        is_earlier = other["tender_id"] == run.tender_id and other["number"] < run.number
-        if is_earlier and other["decision"]:
-            return other
+    for other_evaluation in list_evaluation_summaries():
+        is_earlier_analysis = (
+            other_evaluation["tender_id"] == evaluation.tender_id
+            and other_evaluation["number"] < evaluation.analysis_number
+        )
+        if is_earlier_analysis and other_evaluation["decision"]:
+            return other_evaluation
     return None

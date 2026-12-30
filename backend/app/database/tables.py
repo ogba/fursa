@@ -4,10 +4,10 @@ There are four tables:
 
     records   the tenders and our company, one row each
     files     the original PDF of each tender, and its logo
-    runs      one row for each analysis
+    runs      one row for each evaluation
     events    the visible steps of each analysis, in order
 
-LangGraph adds its own tables to the same database, to remember where each run is.
+LangGraph adds its own tables to the same database, to remember where each evaluation is.
 Other files don't write SQL connections themselves. They use open_session().
 """
 
@@ -41,7 +41,7 @@ class Record(Base):
     data: Mapped[dict] = mapped_column(JSONB)
 
 
-class File(Base):
+class StoredFile(Base):
     """The file of a tender, exactly as it came. The logo of T-201 has the id "T-201-logo"."""
 
     __tablename__ = "files"
@@ -50,38 +50,42 @@ class File(Base):
     content: Mapped[bytes] = mapped_column(LargeBinary)
 
 
-class Run(Base):
-    """One analysis of one tender."""
+class Evaluation(Base):
+    """One evaluation of one tender.
+
+    The text in mapped_column() is the name in the database. Those names are older and shorter.
+    We keep them, so saved data stays readable.
+    """
 
     __tablename__ = "runs"
     id: Mapped[str] = mapped_column(String(32), primary_key=True)
     tender_id: Mapped[str] = mapped_column(String(40), index=True)
-    number: Mapped[int] = mapped_column(Integer, default=1)  # 1 for the first analysis of this tender, then 2...
+    analysis_number: Mapped[int] = mapped_column("number", Integer, default=1)  # 1, 2, 3... for each tender
     status: Mapped[str] = mapped_column(String(20), default="running")  # running, stopped, waiting, approved, rejected
-    mode: Mapped[str] = mapped_column(String(10))  # live (AI model) or offline (built-in rules)
-    result: Mapped[dict | None] = mapped_column(JSONB)
-    usage: Mapped[dict] = mapped_column(JSONB, default=dict)  # how many tokens the AI model used
-    error: Mapped[str] = mapped_column(Text, default="")
-    decisions: Mapped[list] = mapped_column(JSONB, default=list)  # what the person decided
+    execution_mode: Mapped[str] = mapped_column("mode", String(10))  # live (AI model) or offline (built-in rules)
+    final_recommendation: Mapped[dict | None] = mapped_column("result", JSONB)
+    token_usage: Mapped[dict] = mapped_column("usage", JSONB, default=dict)  # how many tokens the AI model used
+    error_message: Mapped[str] = mapped_column("error", Text, default="")
+    manager_decisions: Mapped[list] = mapped_column("decisions", JSONB, default=list)  # what the manager decided
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=current_time)
-    seconds: Mapped[float] = mapped_column(Float, default=0)
+    working_seconds: Mapped[float] = mapped_column("seconds", Float, default=0)
 
 
-class Event(Base):
-    """One visible step of a run. The live screen reads these in order."""
+class EvaluationEvent(Base):
+    """One visible step of an evaluation. The live screen reads these in order."""
 
     __tablename__ = "events"
     id: Mapped[int] = mapped_column(primary_key=True)
-    run_id: Mapped[str] = mapped_column(ForeignKey("runs.id", ondelete="CASCADE"), index=True)
-    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=current_time)
+    evaluation_id: Mapped[str] = mapped_column("run_id", ForeignKey("runs.id", ondelete="CASCADE"), index=True)
+    happened_at: Mapped[datetime] = mapped_column("at", DateTime(timezone=True), default=current_time)
     data: Mapped[dict] = mapped_column(JSONB)
 
 
 @cache  # one engine for the whole app: it keeps a pool of open connections
 def database_engine() -> Engine:
     # SQLAlchemy needs the name of the driver (psycopg) inside the address
-    address = settings().database_url.replace("postgresql://", "postgresql+psycopg://", 1)
-    return create_engine(address, pool_pre_ping=True)
+    database_address = settings().database_url.replace("postgresql://", "postgresql+psycopg://", 1)
+    return create_engine(database_address, pool_pre_ping=True)
 
 
 @contextmanager
@@ -90,7 +94,7 @@ def open_session() -> Iterator[Session]:
 
     Example:
         with open_session() as session:
-            run = session.get(Run, run_id)
+            evaluation = session.get(Evaluation, evaluation_id)
     """
     with Session(database_engine(), expire_on_commit=False) as session, session.begin():
         yield session

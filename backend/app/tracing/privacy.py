@@ -6,8 +6,8 @@ Two rules:
     2. The words of an uploaded tender are hidden, because it may be private.
        TRACE_CONTENT in the .env file can change this second rule.
 
-How does the second rule reach every place? A run can put a "hide" label on its work
-(see record_run in recorder.py). The label is OpenTelemetry "baggage": a small note that travels
+How does the second rule reach every place? An evaluation can put a "hide" label on its work
+(see record_evaluation in recorder.py). The label is OpenTelemetry "baggage": a small note that travels
 with the work, also over the network to the MCP server.
 """
 
@@ -20,7 +20,7 @@ from ..config import settings
 HIDE_LABEL = "fursa_hide"
 
 # Each line: what we look for, and what we write instead
-SECRETS = [
+SECRET_PATTERNS = [
     # OpenAI and Langfuse keys, such as sk-proj-...
     (re.compile(r"\b(sk|pk)-[\w-]{8,}"), "[key removed]"),
     # Login tokens, such as "Bearer abc..."
@@ -36,10 +36,10 @@ SECRETS = [
 
 def tender_is_private(tender_id: str) -> bool:
     """The tenders that come with the app are mock or public. An uploaded one (MY-1) may be private."""
-    allowed = settings().trace_content
-    if allowed == "none":
+    trace_content = settings().trace_content
+    if trace_content == "none":
         return True
-    return allowed == "demo" and tender_id.startswith("MY-")
+    return trace_content == "demo" and tender_id.startswith("MY-")
 
 
 def content_is_hidden() -> bool:
@@ -47,7 +47,7 @@ def content_is_hidden() -> bool:
     return bool(baggage.get_baggage(HIDE_LABEL))
 
 
-def clean(*, data, **_):
+def clean_for_langfuse(*, data, **_):
     """Langfuse calls this for every input, output and metadata, before it leaves the app."""
     if content_is_hidden():
         return hide_content(data)
@@ -79,7 +79,7 @@ def remove_secrets(data):
     if isinstance(data, list | tuple):
         return [remove_secrets(item) for item in data]
     if isinstance(data, str):
-        for pattern, replacement in SECRETS:
+        for pattern, replacement in SECRET_PATTERNS:
             data = pattern.sub(replacement, data)
     return data
 

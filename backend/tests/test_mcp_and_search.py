@@ -26,17 +26,19 @@ TOOL_NAMES = [
 
 def test_the_server_offers_every_tool():
     offered = mcp_client.list_tools()
-    assert [t["name"] for t in offered] == TOOL_NAMES
-    assert all(t["description"] for t in offered)
+    assert [tool["name"] for tool in offered] == TOOL_NAMES
+    assert all(tool["description"] for tool in offered)
 
 
 def test_a_call_goes_through_mcp():
-    found = mcp_client.call_tool("check_certificates", {"requirement_id": "M2", "certificates": ["ISO 27001"]}, "T-101")
-    assert found["met"] is True
+    check_result = mcp_client.call_tool(
+        "check_certificates", {"requirement_id": "M2", "certificates": ["ISO 27001"]}, "T-101"
+    )
+    assert check_result["met"] is True
 
 
 @pytest.mark.parametrize(
-    "name, args, message",
+    "name, arguments, expected_message",
     [
         (
             "check_team",
@@ -55,21 +57,21 @@ def test_a_call_goes_through_mcp():
         ),
     ],
 )
-def test_a_wrong_call_gets_a_clear_sentence(name, args, message):
-    with pytest.raises(mcp_client.ToolCallError, match=message):
-        mcp_client.call_tool(name, args, "T-101")
+def test_a_wrong_call_gets_a_clear_sentence(name, arguments, expected_message):
+    with pytest.raises(mcp_client.ToolCallError, match=expected_message):
+        mcp_client.call_tool(name, arguments, "T-101")
 
 
 def test_a_server_that_is_off_gives_a_clear_message(monkeypatch):
-    monkeypatch.setattr(mcp_client, "server_address", lambda: "http://localhost:9/mcp")
+    monkeypatch.setattr(mcp_client, "get_server_address", lambda: "http://localhost:9/mcp")
     with pytest.raises(mcp_client.McpServerDown, match="does not answer"):
         mcp_client.list_tools()
 
 
 def test_the_model_never_chooses_the_tender():
-    for spec in tool_definitions.get_tool_definitions():
-        assert "tender_id" not in spec["parameters"]["properties"]
-        assert spec["parameters"]["required"][0] == "why"
+    for definition in tool_definitions.get_tool_definitions():
+        assert "tender_id" not in definition["parameters"]["properties"]
+        assert definition["parameters"]["required"][0] == "why"
 
 
 @pytest.mark.parametrize(
@@ -82,24 +84,30 @@ def test_the_model_never_chooses_the_tender():
     ],
 )
 def test_search_finds_the_right_rule(question, rule):
-    assert rule in [r["id"] for r in rulebook.search_rulebook(question)]
+    assert rule in [found_rule["id"] for found_rule in rulebook.search_rulebook(question)]
 
 
 def test_the_prediction_makes_sense():
-    model = win_model.trained_model()
-    assert model.number_of_bids == 600 and model.score > 0.7
-    few, many = (win_model.predict_win_chance("AI", 3e6, n, 20, False)["win_chance_pct"] for n in (0, 4))
-    assert few < many
+    model = win_model.get_trained_model()
+    assert model.number_of_bids == 600 and model.score_on_unseen_bids > 0.7
+    chance_with_few_projects, chance_with_many_projects = (
+        win_model.predict_win_chance("AI", 3e6, project_count, 20, False)["win_chance_pct"] for project_count in (0, 4)
+    )
+    assert chance_with_few_projects < chance_with_many_projects
 
 
 def test_the_agent_can_only_note_words_that_are_in_the_document():
     with pytest.raises(ValueError, match="not in the document"):
         tools.note_requirements("T-201", ["The bidder must have won ten prizes for cloud work."])
-    real = "act as the billing and commercial intermediary between SWPC and the cloud service providers"
-    assert tools.note_requirements("T-201", [real])["requirements"] == [{"id": "M1", "text": real, "page": 3}]
-    other = "fully hosted within the Kingdom of Saudi Arabia"
-    assert tools.note_requirements("T-201", [other])["requirements"][0]["text"] == real  # the first list stays
-    assert tools.read_tender("T-201")["requirements"][0]["text"] == real  # the next analysis can read them
+    real_words = "act as the billing and commercial intermediary between SWPC and the cloud service providers"
+    assert tools.note_requirements("T-201", [real_words])["requirements"] == [
+        {"id": "M1", "text": real_words, "page": 3}
+    ]
+    other_words = "fully hosted within the Kingdom of Saudi Arabia"
+    assert (
+        tools.note_requirements("T-201", [other_words])["requirements"][0]["text"] == real_words
+    )  # the first list stays
+    assert tools.read_tender("T-201")["requirements"][0]["text"] == real_words  # the next analysis can read them
 
 
 def test_our_own_price_when_the_tender_gives_none():
@@ -114,14 +122,14 @@ def test_our_own_price_when_the_tender_gives_none():
 
 def test_a_card_keeps_only_what_the_document_says():
     text = "Tender for a Data Platform by the Harbour Office. Closing 5 March 2026."
-    card = {
+    tender_card = {
         "title": "Data Platform",
         "agency": "Another Office",
         "closing": "2026-03-05",
         "issued": "2025-01-09",
         "field": "Data",
     }
-    assert tender_details.keep_confirmed(card, text) == {
+    assert tender_details.keep_confirmed_details(tender_card, text) == {
         "title": "Data Platform",
         "closing": "2026-03-05",
         "field": "Data",

@@ -4,7 +4,7 @@
     call_tool("check_team", {...}, "T-101")  -> {"met": True, "roles": [...]}
 
 The MCP library is async, and our agent runs in a normal thread. So each function here has an
-async part that talks to the server, and _run() waits for it.
+async part that talks to the server, and _wait_for_server() waits for it.
 """
 
 import asyncio
@@ -28,10 +28,10 @@ class ToolCallError(Exception):
 
 
 class McpServerDown(Exception):
-    """The MCP server does not answer. The run stops, and a person can press Continue."""
+    """The MCP server does not answer. The evaluation stops, and a person can press Continue."""
 
 
-def server_address():
+def get_server_address():
     """Where the MCP server is. The tests replace this with a server in memory."""
     return settings().mcp_url
 
@@ -42,52 +42,56 @@ def server_address():
 @cache  # the list does not change while the server runs, so we ask only once
 def list_tools() -> list[dict]:
     """The tools that the server offers: name, description, and the shape of the input."""
-    answer = _run(_ask_for_tools())
+    server_answer = _wait_for_server(_ask_for_tools())
     tools = []
-    for tool in answer.tools:
+    for tool in server_answer.tools:
         tools.append({"name": tool.name, "description": tool.description, "input": tool.input_schema})
     return tools
 
 
 async def _ask_for_tools():
-    async with Client(server_address(), read_timeout_seconds=TIMEOUT_SECONDS) as client:
+    async with Client(get_server_address(), read_timeout_seconds=TIMEOUT_SECONDS) as client:
         return await client.list_tools()
 
 
 # ---- Call one tool --------------------------------------------------------------------
 
 
-def call_tool(name: str, arguments: dict, tender_id: str) -> dict:
+def call_tool(tool_name: str, arguments: dict, tender_id: str) -> dict:
     """Call one tool on the MCP server and return its result."""
     # Step 1: Add the tender, if this tool needs one
-    if _needs_tender_id(name):
+    if _tool_needs_tender_id(tool_name):
         arguments = arguments | {TENDER_ID_INPUT: tender_id}
 
-    message = {"method": "tools/call", "params": {"name": name, "arguments": arguments}}
-    with recorder.record_step("MCP · tools/call", "span", message, metadata={"server": settings().mcp_url}) as step:
+    mcp_request = {"method": "tools/call", "params": {"name": tool_name, "arguments": arguments}}
+    with recorder.record_step(
+        "MCP · tools/call", "span", mcp_request, metadata={"server": settings().mcp_url}
+    ) as trace_step:
         # Step 2: Send the call. The MCP library adds our place in the Langfuse trace to it
-        answer = _run(_send_call(name, arguments))
+        server_answer = _wait_for_server(_send_tool_call(tool_name, arguments))
 
         # Step 3: Read the answer. A result is JSON, and an error is a sentence
-        text = "\n".join(part.text for part in answer.content if part.type == "text")
-        if answer.is_error:
-            step.update(output={"isError": True, "content": text})
-            step.update(level="WARNING", status_message=privacy.clean_text(text))
+        answer_text = "\n".join(
+            content_part.text for content_part in server_answer.content if content_part.type == "text"
+        )
+        if server_answer.is_error:
+            trace_step.update(output={"isError": True, "content": answer_text})
+            trace_step.update(level="WARNING", status_message=privacy.clean_text(answer_text))
         else:
-            result = json.loads(text)
-            step.update(output={"isError": False, "content": result})
+            result = json.loads(answer_text)
+            trace_step.update(output={"isError": False, "content": result})
 
-    if answer.is_error:
-        raise ToolCallError(text.removeprefix(f"Error executing tool {name}: "))
+    if server_answer.is_error:
+        raise ToolCallError(answer_text.removeprefix(f"Error executing tool {tool_name}: "))
     return result
 
 
-async def _send_call(name: str, arguments: dict):
-    async with Client(server_address(), read_timeout_seconds=TIMEOUT_SECONDS) as client:
-        return await client.call_tool(name, arguments)
+async def _send_tool_call(tool_name: str, arguments: dict):
+    async with Client(get_server_address(), read_timeout_seconds=TIMEOUT_SECONDS) as client:
+        return await client.call_tool(tool_name, arguments)
 
 
-def _needs_tender_id(tool_name: str) -> bool:
+def _tool_needs_tender_id(tool_name: str) -> bool:
     for tool in list_tools():
         if tool["name"] == tool_name:
             return TENDER_ID_INPUT in tool["input"]["properties"]
@@ -97,10 +101,10 @@ def _needs_tender_id(tool_name: str) -> bool:
 # ---- Wait for the async part --------------------------------------------------------------
 
 
-def _run(request: Coroutine):
+def _wait_for_server(server_request: Coroutine):
     """Wait for the answer. Every connection problem becomes one clear message."""
     try:
-        return asyncio.run(request)
+        return asyncio.run(server_request)
     except (MCPError, OSError, TimeoutError, httpx2.HTTPError, ExceptionGroup) as error:
         raise McpServerDown(
             "The MCP server with the tools does not answer. Check that it is running, then press Continue."

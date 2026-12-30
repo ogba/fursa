@@ -2,38 +2,46 @@
 
 import pytest
 
-from app.agent import run_manager
-from app.agent.answer import Answer
+from app.agent import evaluation_manager
+from app.agent.answer import FinalAnswer
 from app.agent.graph import get_agent
-from app.agent.guardrails import find_problems
+from app.agent.guardrails import find_answer_problems
 from app.database import tender_store
 
 
 @pytest.fixture
-def good(analyse):
-    """A correct answer for T-101, with the notebook that belongs to it."""
-    run_id = analyse("T-101")
-    state = get_agent().get_state(run_manager._thread_config(run_id)).values
-    fields = Answer.model_fields.keys()
-    answer = {k: v for k, v in state["result"].items() if k in fields}
-    answer["quotes"] = [{k: q[k] for k in ("rule_id", "quote")} for q in answer["quotes"]]
-    return answer, state["book"]
+def good_answer(analyse):
+    """A correct answer for T-101, with the evidence that belongs to it."""
+    evaluation_id = analyse("T-101")
+    state = get_agent().get_state(evaluation_manager._get_langgraph_config(evaluation_id)).values
+    answer_fields = FinalAnswer.model_fields.keys()
+    answer = {
+        field_name: field_value
+        for field_name, field_value in state["final_recommendation"].items()
+        if field_name in answer_fields
+    }
+    answer["quotes"] = [
+        {field_name: quote[field_name] for field_name in ("rule_id", "quote")} for quote in answer["quotes"]
+    ]
+    return answer, state["tool_evidence"]
 
 
-def check(answer: dict, book: dict) -> str:
+def check_answer(answer: dict, tool_evidence: dict) -> str:
     return " ".join(
-        find_problems(
-            tender_store.get_requirements(tender_store.get_tender("T-101")), book, Answer.model_validate(answer)
+        find_answer_problems(
+            tender_store.get_requirements(tender_store.get_tender("T-101")),
+            tool_evidence,
+            FinalAnswer.model_validate(answer),
         )
     )
 
 
-def test_a_good_answer_passes(good):
-    assert check(*good) == ""
+def test_a_good_answer_passes(good_answer):
+    assert check_answer(*good_answer) == ""
 
 
 @pytest.mark.parametrize(
-    "change, message",
+    "wrong_fields, expected_problem",
     [
         ({"decision": "no_bid"}, "Nothing you found rules this out"),
         ({"decision": "raise_price"}, "raise_price needs"),
@@ -45,29 +53,46 @@ def test_a_good_answer_passes(good):
         ({"quotes": []}, "Quote at least one rule"),
         ({"requirements": []}, "Answer each of these once"),
         (
-            {"requirements": [{"id": f"M{n}", "status": "not_met" if n == 3 else "met"} for n in range(1, 5)]},
+            {
+                "requirements": [
+                    {"id": f"M{number}", "status": "not_met" if number == 3 else "met"} for number in range(1, 5)
+                ]
+            },
             "the check passed",
         ),
         (
-            {"requirements": [{"id": f"M{n}", "status": "met_by_partner" if n == 3 else "met"} for n in range(1, 5)]},
+            {
+                "requirements": [
+                    {"id": f"M{number}", "status": "met_by_partner" if number == 3 else "met"} for number in range(1, 5)
+                ]
+            },
             "did not confirm",
         ),
     ],
 )
-def test_a_wrong_answer_is_refused(good, change, message):
-    answer, book = good
-    assert message in check(answer | change, book)
+def test_a_wrong_answer_is_refused(good_answer, wrong_fields, expected_problem):
+    answer, tool_evidence = good_answer
+    assert expected_problem in check_answer(answer | wrong_fields, tool_evidence)
 
 
-def test_a_claim_against_a_failed_check_is_refused(good):
-    answer, book = good
-    book["checks"]["M3"] = [{"tool": "check_team", "ok": False, "detail": "not enough people"}]
-    assert "you say we meet it" in check(answer, book)
+def test_a_claim_against_a_failed_check_is_refused(good_answer):
+    answer, tool_evidence = good_answer
+    tool_evidence["requirement_checks"]["M3"] = [
+        {"tool_name": "check_team", "passed": False, "failure_reason": "not enough people"}
+    ]
+    assert "you say we meet it" in check_answer(answer, tool_evidence)
 
 
-def test_a_partner_cannot_bring_our_experience(good):
-    answer, book = good
-    book["checks"]["M3"] = [{"tool": "check_projects", "ok": False, "detail": "0 finished projects, 2 needed"}]
-    book["partners"]["R1"] = ["M3"]
-    needs = [r | {"status": "met_by_partner"} if r["id"] == "M3" else r for r in answer["requirements"]]
-    assert "missing experience" in check(answer | {"partner_id": "R1", "requirements": needs}, book)
+def test_a_partner_cannot_bring_our_experience(good_answer):
+    answer, tool_evidence = good_answer
+    tool_evidence["requirement_checks"]["M3"] = [
+        {"tool_name": "check_projects", "passed": False, "failure_reason": "0 finished projects, 2 needed"}
+    ]
+    tool_evidence["requirements_covered_by_partner"]["R1"] = ["M3"]
+    requirements = [
+        requirement | {"status": "met_by_partner"} if requirement["id"] == "M3" else requirement
+        for requirement in answer["requirements"]
+    ]
+    assert "missing experience" in check_answer(
+        answer | {"partner_id": "R1", "requirements": requirements}, tool_evidence
+    )

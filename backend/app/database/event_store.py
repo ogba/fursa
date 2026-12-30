@@ -1,4 +1,4 @@
-"""Save and read the visible steps of a run. The live screen shows them in order.
+"""Save and read the visible steps of an evaluation. The live screen shows them in order.
 
 Kinds of events:
 
@@ -13,33 +13,39 @@ Kinds of events:
 
 from sqlalchemy import func, select
 
-from .tables import Event, open_session
+from .tables import EvaluationEvent, open_session
 
 
-def add_event(run_id: str, kind: str, **details) -> None:
-    """Example: add_event(run_id, "node", node="think")"""
+def save_event(evaluation_id: str, event_kind: str, **details) -> None:
+    """Example: save_event(evaluation_id, "node", node="think")"""
     with open_session() as session:
-        session.add(Event(run_id=run_id, data={"kind": kind, **details}))
+        session.add(EvaluationEvent(evaluation_id=evaluation_id, data={"kind": event_kind, **details}))
 
 
-def list_events(run_id: str, after_id: int = 0) -> list[dict]:
-    """The events of a run, in order. after_id skips the ones that the screen already has."""
-    query = select(Event).where(Event.run_id == run_id, Event.id > after_id).order_by(Event.id)
+def list_events(evaluation_id: str, after_event_id: int = 0) -> list[dict]:
+    """The events of an evaluation, in order. after_event_id skips the ones that the screen already has."""
+    query = (
+        select(EvaluationEvent)
+        .where(EvaluationEvent.evaluation_id == evaluation_id, EvaluationEvent.id > after_event_id)
+        .order_by(EvaluationEvent.id)
+    )
     with open_session() as session:
         events = session.scalars(query)
-        return [{"id": event.id, "at": event.at.isoformat(), **event.data} for event in events]
+        return [{"id": event.id, "at": event.happened_at.isoformat(), **event.data} for event in events]
 
 
-def next_step_number(run_id: str) -> str:
+def next_step_number(evaluation_id: str) -> str:
     """The number of the current step in the Langfuse record, such as "07".
 
     The input is step 1. After that, every choice, tool call, check, recommendation and decision
     counts. We count the saved events, so the numbers go on after a stop.
     So save the event of a step before you ask for its number.
     """
-    kind = Event.data["kind"].astext
-    node = Event.data["node"].astext
-    is_a_step = kind.in_(["tool_call", "accepted", "decision"]) | node.in_(["think", "check"])
+    event_kind = EvaluationEvent.data["kind"].astext
+    step_name = EvaluationEvent.data["node"].astext
+    is_a_numbered_step = event_kind.in_(["tool_call", "accepted", "decision"]) | step_name.in_(["think", "check"])
     with open_session() as session:
-        steps_so_far = session.scalar(select(func.count()).where(Event.run_id == run_id, is_a_step))
-    return f"{steps_so_far + 1:02}"
+        finished_step_count = session.scalar(
+            select(func.count()).where(EvaluationEvent.evaluation_id == evaluation_id, is_a_numbered_step)
+        )
+    return f"{finished_step_count + 1:02}"

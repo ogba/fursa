@@ -1,15 +1,15 @@
 """The shape of the final answer.
 
 The AI model hands in its answer with a tool called submit_answer. The input of that tool is the
-Answer class below. Pydantic makes a JSON schema from it, and OpenAI must follow that schema.
-So the AI model reads the descriptions and the text under "class Answer": they are a part of the prompt.
+FinalAnswer class below. Pydantic makes a JSON schema from it, and OpenAI must follow that schema.
+So the AI model reads the descriptions and the text under "class FinalAnswer": they are a part of the prompt.
 """
 
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-SUBMIT_ANSWER = "submit_answer"  # the name of the tool that hands in the answer
+SUBMIT_ANSWER_TOOL = "submit_answer"  # the name of the tool that hands in the answer
 
 
 class StrictModel(BaseModel):
@@ -21,18 +21,18 @@ class RequirementAnswer(StrictModel):
     status: Literal["met", "met_by_partner", "not_met", "unclear"]
 
 
-class Quote(StrictModel):
+class RuleQuote(StrictModel):
     rule_id: str
     quote: str = Field(description="Words copied exactly from the rule")
 
 
-class Answer(StrictModel):
+class FinalAnswer(StrictModel):
     """Hand in the finished answer, on its own. It is compared with your tool results and comes back if something is wrong."""
 
     decision: Literal["bid", "bid_with_partner", "raise_price", "no_bid", "ask_first"]
     summary: str = Field(description="Two to four short, simple sentences with the main reasons.")
     requirements: list[RequirementAnswer]
-    quotes: list[Quote]
+    quotes: list[RuleQuote]
     cost_id: str = Field(description='The calculation you rely on, such as C1, or "" if there is none.')
     partner_id: str = Field(description='The chosen partner, or "".')
     risks: list[str]
