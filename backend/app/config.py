@@ -3,6 +3,8 @@
 Each field below can be set in .env with the same name in capital letters:
     openai_model  ->  OPENAI_MODEL=gpt-6.2-sol
 The value here is the default. Other files read a setting with settings().openai_model
+
+Pydantic reads the .env file, and changes each text into the right type: "16" becomes the number 16.
 """
 
 from functools import cache
@@ -12,10 +14,12 @@ from typing import Literal
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-ROOT = Path(__file__).parent.parent.parent
+ROOT = Path(__file__).parent.parent.parent  # the project folder: config.py -> app -> backend -> fursa
 
 
 class Settings(BaseSettings):
+    """Every setting, with its type and its default value."""
+
     # Where to look, and what to do with extra or empty lines in .env: ignore them
     model_config = SettingsConfigDict(env_file=ROOT / ".env", extra="ignore", env_ignore_empty=True)
 
@@ -74,6 +78,7 @@ class Settings(BaseSettings):
         return bool(self.openai_api_key.get_secret_value())
 
 
-@cache  # read the .env file once
+@cache  # read the .env file once, and remember the result
 def settings() -> Settings:
+    """All settings. Every other file calls this function."""
     return Settings()

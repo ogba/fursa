@@ -7,6 +7,17 @@ It does three things:
     3. serves the screens themselves (the built frontend)
 
 Docker starts it with:   uvicorn app.main:app
+
+The journey of one evaluation, and the file for each part:
+
+    API request          api/runs.py
+    -> agent state       agent/evaluation_manager.py and agent/state.py
+    -> ask OpenAI        agent/graph.py and agent/openai_model.py
+    -> run the tool      mcp/client.py -> mcp/server.py -> mcp/tools.py
+    -> save evidence     agent/tool_evidence.py
+    -> check the answer  agent/guardrails.py
+    -> manager decides   agent/graph.py (it waits) and api/runs.py (the decision arrives)
+    -> save the result   database/evaluation_store.py
 """
 
 import logging
@@ -27,13 +38,17 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 
 @asynccontextmanager
 async def prepare_app(_: FastAPI):
-    """FastAPI runs the part before "yield" when the server starts."""
+    """FastAPI runs the part before "yield" when the server starts, and the part after it when it stops."""
     setup.main()
+    # A thread does not survive a restart. So an evaluation that is still "running" was cut off
     evaluation_store.mark_interrupted_evaluations_as_stopped()
     yield
 
 
+# Step 1: Create the server
 app = FastAPI(title="Fursa", lifespan=prepare_app)
+
+# Step 2: Add the addresses. A router is a group of addresses from one file
 app.include_router(tenders.router, prefix="/api")
 app.include_router(runs.router, prefix="/api")
 app.include_router(company.router, prefix="/api")
@@ -46,6 +61,6 @@ def answer_when_tools_are_down(_: Request, error: McpServerDown) -> JSONResponse
     return JSONResponse({"detail": str(error)}, 503)
 
 
-# This must come last: it answers every address that is not under /api
+# Step 3: Serve the screens. This must come last: it answers every address that is not under /api
 if settings().frontend_dir.exists():
     app.mount("/", StaticFiles(directory=settings().frontend_dir, html=True), name="screens")

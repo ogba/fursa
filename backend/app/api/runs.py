@@ -1,6 +1,11 @@
 """Evaluations: start the agent, follow it live, decide, and look back.
 
 The addresses and the JSON keep the short word "run", because the screens use them.
+
+    POST /api/runs                 start the agent     -> evaluation_manager.start_evaluation()
+    GET  /api/runs/{id}/events     follow it live      -> stream_events() in this file
+    POST /api/runs/{id}/decide     approve or reject   -> evaluation_manager.apply_manager_decision()
+    POST /api/runs/{id}/continue   go on after a stop  -> evaluation_manager.continue_evaluation()
 """
 
 import asyncio
@@ -21,9 +26,10 @@ router = APIRouter()
 SECONDS_BETWEEN_UPDATES = 0.25
 
 
+# The JSON that the screen sends. (These are # comments: FastAPI would publish a text in quotes)
 class NewEvaluationRequest(BaseModel):
     tender_id: str
-    mode: Literal["live", "offline"]
+    mode: Literal["live", "offline"]  # live = AI model, offline = built-in rules
 
 
 class ManagerDecisionRequest(BaseModel):
@@ -37,7 +43,10 @@ class ManagerDecisionRequest(BaseModel):
 @router.get("/runs")
 def list_evaluations() -> list[dict]:
     """Every evaluation, the newest first, with the name and the logo of its tender."""
-    tenders_by_id = {tender["id"]: tender for tender in tender_store.list_tenders()}
+    tenders_by_id = {}
+    for tender in tender_store.list_tenders():
+        tenders_by_id[tender["id"]] = tender
+
     evaluations_with_tender = []
     for evaluation in list_evaluation_summaries():
         tender = tenders_by_id[evaluation["tender_id"]]
@@ -49,15 +58,16 @@ def list_evaluations() -> list[dict]:
 
 @router.get("/runs/{evaluation_id}")
 def get_evaluation(evaluation_id: str) -> dict:
+    # The short version, and then everything else that the result page shows
     evaluation = _find_evaluation(evaluation_id)
-    return _summarize_evaluation(evaluation) | {
-        "previous": _find_previous_evaluation(evaluation),
-        "result": evaluation.final_recommendation,
-        "usage": evaluation.token_usage,
-        "error": evaluation.error_message,
-        "decisions": evaluation.manager_decisions,
-        "trace": recorder.trace_link(evaluation_id),
-    }
+    details = _summarize_evaluation(evaluation)
+    details["previous"] = _find_previous_evaluation(evaluation)
+    details["result"] = evaluation.final_recommendation
+    details["usage"] = evaluation.token_usage
+    details["error"] = evaluation.error_message
+    details["decisions"] = evaluation.manager_decisions
+    details["trace"] = recorder.trace_link(evaluation_id)
+    return details
 
 
 @router.get("/runs/{evaluation_id}/download")
@@ -79,6 +89,7 @@ def download_evaluation(evaluation_id: str) -> JSONResponse:
 
 @router.post("/runs")
 def start_evaluation(request_body: NewEvaluationRequest) -> dict:
+    # The agent works in its own thread. So this answer comes at once, and the screen then follows the events
     evaluation_id = evaluation_manager.create_evaluation(request_body.tender_id, request_body.mode)
     evaluation_manager.start_evaluation(evaluation_id)
     return {"id": evaluation_id}
@@ -86,12 +97,14 @@ def start_evaluation(request_body: NewEvaluationRequest) -> dict:
 
 @router.post("/runs/{evaluation_id}/continue")
 def continue_evaluation(evaluation_id: str) -> dict:
+    # Only a stopped evaluation can go on. The others get the answer 409
     evaluation_manager.continue_evaluation(evaluation_id)
     return get_evaluation(evaluation_id)
 
 
 @router.post("/runs/{evaluation_id}/decide")
 def decide_on_evaluation(evaluation_id: str, request_body: ManagerDecisionRequest) -> dict:
+    # "Reject" and "look again" need a reason. The agent also reads the note of "look again"
     note = request_body.note.strip()
     if request_body.action != "approve" and not note:
         raise HTTPException(422, "Please write a short note first.")
@@ -138,11 +151,15 @@ async def _send_events(evaluation_id: str, request: Request, last_sent_event_id:
 
 
 def list_evaluation_summaries() -> list[dict]:
-    """The short version of every evaluation, the newest first."""
-    return [_summarize_evaluation(evaluation) for evaluation in evaluation_store.list_evaluations()]
+    """The short version of every evaluation, the newest first. The tender pages use it too."""
+    summaries = []
+    for evaluation in evaluation_store.list_evaluations():
+        summaries.append(_summarize_evaluation(evaluation))
+    return summaries
 
 
 def _find_evaluation(evaluation_id: str) -> Evaluation:
+    """The row from the database, or the answer 404 if there is none."""
     evaluation = evaluation_store.get_evaluation(evaluation_id)
     if not evaluation:
         raise HTTPException(404, "I can't find that run.")
@@ -150,8 +167,10 @@ def _find_evaluation(evaluation_id: str) -> Evaluation:
 
 
 def _summarize_evaluation(evaluation: Evaluation) -> dict:
-    """The short version of an evaluation, for the lists."""
-    decision = evaluation.final_recommendation["decision"] if evaluation.final_recommendation else None
+    """The short version of an evaluation, for the lists. The names on the left are the API: the screens use them."""
+    decision = None  # no decision yet: the agent still works, or it stopped
+    if evaluation.final_recommendation:
+        decision = evaluation.final_recommendation["decision"]
     return {
         "id": evaluation.id,
         "tender_id": evaluation.tender_id,
@@ -166,11 +185,10 @@ def _summarize_evaluation(evaluation: Evaluation) -> dict:
 
 def _find_previous_evaluation(evaluation: Evaluation) -> dict | None:
     """The last analysis of the same tender that had a result, so the screen can compare."""
-    for other_evaluation in list_evaluation_summaries():
-        is_earlier_analysis = (
-            other_evaluation["tender_id"] == evaluation.tender_id
-            and other_evaluation["number"] < evaluation.analysis_number
-        )
-        if is_earlier_analysis and other_evaluation["decision"]:
+    for other_evaluation in list_evaluation_summaries():  # the newest first, so the first match is the last one
+        is_same_tender = other_evaluation["tender_id"] == evaluation.tender_id
+        is_earlier = other_evaluation["number"] < evaluation.analysis_number
+        has_result = other_evaluation["decision"] is not None
+        if is_same_tender and is_earlier and has_result:
             return other_evaluation
     return None

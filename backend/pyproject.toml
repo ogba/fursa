@@ -38,5 +38,6 @@ line-length = 120
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "SIM"]
-ignore = ["E501", "SIM110"]  # SIM110 would turn clear loops into long one-line expressions
+# SIM108 and SIM110 would turn clear if/else blocks and loops into one-line expressions
+ignore = ["E501", "SIM108", "SIM110"]
 per-file-ignores = { "tests/conftest.py" = ["E402"] }

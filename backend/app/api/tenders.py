@@ -1,4 +1,7 @@
-"""Tenders: the list, one tender, its file and logo, and uploading your own."""
+"""Tenders: the list, one tender, its file and logo, and uploading your own.
+
+The data is in database/tender_store.py.
+"""
 
 from urllib.parse import quote
 
@@ -19,7 +22,7 @@ def list_tenders() -> list[dict]:
     all_evaluations = list_evaluation_summaries()
     tenders = []
     for tender in tender_store.list_tenders():
-        tender = tender | {"runs": _find_evaluations_of_tender(tender["id"], all_evaluations)}
+        tender["runs"] = _find_evaluations_of_tender(tender["id"], all_evaluations)
         del tender["document"]
         tenders.append(tender)
     return tenders
@@ -27,25 +30,35 @@ def list_tenders() -> list[dict]:
 
 @router.get("/tenders/{tender_id}")
 def get_tender(tender_id: str) -> dict:
+    # Everything about one tender, also its full text. This is the page of one tender
     tender = _find_tender(tender_id)
-    return tender | {
-        "requirements": tender_store.get_requirements(tender),
-        "runs": _find_evaluations_of_tender(tender_id, list_evaluation_summaries()),
-    }
+    tender["requirements"] = tender_store.get_requirements(tender)
+    tender["runs"] = _find_evaluations_of_tender(tender_id, list_evaluation_summaries())
+    return tender
 
 
 @router.post("/tenders")
 def upload_tender(file: UploadFile) -> dict:
     """Analyse your own document instead of one from the list."""
-    if (file.size or 0) > settings().max_file_mb * 1_000_000:
+    # Step 1: Read the file, if it is not too big
+    file_size = file.size or 0
+    if file_size > settings().max_file_mb * 1_000_000:
         raise HTTPException(413, "This file is too big.")
-    file_name = (file.filename or "")[-120:]
+    file_name = file.filename or ""
+    file_name = file_name[-120:]  # keep the end of a long name, because the end says .pdf or .txt
     file_content = file.file.read()
-    read_tender_card_with_ai = card_reader.read_tender_card if settings().openai_key_is_set else None
+
+    # Step 2: With an OpenAI key, the AI model may read the title and the dates. We hand over the function
+    read_tender_card_with_ai = None
+    if settings().openai_key_is_set:
+        read_tender_card_with_ai = card_reader.read_tender_card
+
+    # Step 3: Save the tender. A file that we can't read gives a ValueError with a clear sentence
     try:
-        return {"id": tender_store.add_uploaded_tender(file_name, file_content, read_tender_card_with_ai)}
+        tender_id = tender_store.add_uploaded_tender(file_name, file_content, read_tender_card_with_ai)
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
+    return {"id": tender_id}
 
 
 @router.get("/example-files")
@@ -74,11 +87,21 @@ def get_tender_file(tender_id: str, download: bool = False) -> Response:
     """The original file, to show it in the page or to download it."""
     _find_tender(tender_id)
     tender_file = tender_store.get_tender_file(tender_id)
-    is_pdf = tender_file.name.lower().endswith(".pdf")
-    show_or_download = "attachment" if download else "inline"
+
+    if tender_file.name.lower().endswith(".pdf"):
+        media_type = "application/pdf"
+    else:
+        media_type = "text/plain; charset=utf-8"
+
+    # The browser shows an "inline" file in the page, and saves an "attachment"
+    if download:
+        show_or_download = "attachment"
+    else:
+        show_or_download = "inline"
+
     return Response(
         tender_file.content,
-        media_type="application/pdf" if is_pdf else "text/plain; charset=utf-8",
+        media_type=media_type,
         headers={
             # "nosniff": the browser must not run an uploaded text file as a web page
             "X-Content-Type-Options": "nosniff",
@@ -87,11 +110,20 @@ def get_tender_file(tender_id: str, download: bool = False) -> Response:
     )
 
 
+# ---- Small helpers ---------------------------------------------------------------------------
+
+
 def _find_evaluations_of_tender(tender_id: str, evaluations: list[dict]) -> list[dict]:
-    return [evaluation for evaluation in evaluations if evaluation["tender_id"] == tender_id]
+    """Only the evaluations of this tender."""
+    evaluations_of_tender = []
+    for evaluation in evaluations:
+        if evaluation["tender_id"] == tender_id:
+            evaluations_of_tender.append(evaluation)
+    return evaluations_of_tender
 
 
 def _find_tender(tender_id: str) -> dict:
+    """The tender, or the answer 404 if there is none."""
     try:
         return tender_store.get_tender(tender_id)
     except ValueError as error:
