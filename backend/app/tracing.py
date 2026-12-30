@@ -16,7 +16,11 @@ def client() -> Langfuse | None:
     s = settings()
     if not (s.langfuse_public_key and s.langfuse_secret_key.get_secret_value()):
         return None
-    return Langfuse(public_key=s.langfuse_public_key, secret_key=s.langfuse_secret_key.get_secret_value(), base_url=s.langfuse_base_url)
+    return Langfuse(
+        public_key=s.langfuse_public_key,
+        secret_key=s.langfuse_secret_key.get_secret_value(),
+        base_url=s.langfuse_base_url,
+    )
 
 
 def trace_id(run_id: str) -> str:
@@ -35,14 +39,18 @@ def step(name: str, kind: str, given=None, run_id: str = "", **more):
         yield _Nothing()
         return
     where = {"trace_id": trace_id(run_id)} if run_id else None
-    with client().start_as_current_observation(trace_context=where, name=name, as_type=kind, input=given, **more) as seen:
+    with client().start_as_current_observation(
+        trace_context=where, name=name, as_type=kind, input=given, **more
+    ) as seen:
         yield seen
 
 
 def score(run_id: str, name: str, value: str, comment: str) -> None:
     """Save the person's decision next to the run, so good and bad answers can be compared later."""
     if client():
-        client().create_score(trace_id=trace_id(run_id), name=name, value=value, data_type="CATEGORICAL", comment=comment or None)
+        client().create_score(
+            trace_id=trace_id(run_id), name=name, value=value, data_type="CATEGORICAL", comment=comment or None
+        )
         client().flush()
 
 

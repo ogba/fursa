@@ -1,17 +1,19 @@
 [project]
 name = "fursa"
 version = "0.1.0"
-description = "An AI agent that helps a company decide which tenders to bid for. All data is mock data."
+description = "An AI agent that helps a company decide which tenders to bid for. It reads the documents and checks our company."
 requires-python = ">=3.12"
 dependencies = [
   "fastapi>=0.170",
   "fastembed>=0.7",
+  "httpx2",
   "langfuse>=5.4.0",
   "langgraph>=1.3,<2",
   "langgraph-checkpoint-postgres>=3,<4",
   "mcp>=2.4.1",
   "openai>=3.76,<4",
   "pandas>=2.2",
+  "pillow",
   "psycopg[binary,pool]>=3.2",
   "pydantic-settings>=2.6",
   "pypdf[image]>=6",
@@ -33,3 +35,8 @@ filterwarnings = ["ignore:Qdrant client"]
 
 [tool.ruff]
 line-length = 120
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM"]
+ignore = ["E501"]
+per-file-ignores = { "tests/conftest.py" = ["E402"] }

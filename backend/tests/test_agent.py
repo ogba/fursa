@@ -1,11 +1,12 @@
 """The whole agent: every story, the person's decision, and stopping in the middle."""
 
 import json
+from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
 
-from app import agent, events, mcp_client, runs, store
+from app import agent, documents, events, mcp_client, runs, store
 from app.db import Run, session
 
 
@@ -18,11 +19,25 @@ def used(run_id: str) -> list[str]:
     return [e["tool"] for e in events.after(run_id) if e["kind"] == "tool_call"]
 
 
-@pytest.mark.parametrize("tender_id, decision", [
-    ("T-101", "bid"), ("T-102", "bid_with_partner"), ("T-103", "no_bid"), ("T-104", "raise_price"), ("T-105", "ask_first"), ("T-106", "bid")])
+@pytest.mark.parametrize(
+    "tender_id, decision",
+    [
+        ("T-101", "bid"),
+        ("T-102", "bid_with_partner"),
+        ("T-103", "no_bid"),
+        ("T-104", "raise_price"),
+        ("T-105", "ask_first"),
+        ("T-106", "bid"),
+    ],
+)
 def test_every_tender_gets_the_right_advice(analyse, tender_id, decision):
     run = load(analyse(tender_id))
     assert (run.status, run.result["decision"]) == ("waiting", decision)
+
+
+def test_another_partner_limit_still_works(analyse, monkeypatch):
+    monkeypatch.setattr(agent.settings(), "partner_limit_pct", 35)
+    assert load(analyse("T-102")).result["decision"] == "bid_with_partner"
 
 
 def test_the_partner_with_a_too_big_share_is_not_chosen(analyse):
@@ -41,7 +56,7 @@ def test_a_change_in_the_company_changes_the_advice(analyse):
 
 
 def test_your_own_file(analyse):
-    content = (agent.settings().data_dir / "documents" / "example-tender.pdf").read_bytes()
+    content = (Path(__file__).parent / "example-tender.pdf").read_bytes()
     tender_id = store.add_tender("example.pdf", content)
     tender = store.tender(tender_id)
     assert (tender["title"], tender["agency"]) == ("Question assistant for hospital staff", "Nakheel Health Group")
@@ -50,20 +65,27 @@ def test_your_own_file(analyse):
     assert load(analyse(tender_id)).result["decision"] == "bid"
 
 
-@pytest.mark.parametrize("text", [
-    "Please build a nice website for us. " * 10,
-    "A tender\nAn agency\nM1. At least 1 completed project in generative AI.\nThe price will be agreed later. We need it very soon.",
-    "A tender\nAn agency\nM1. At least 1 completed project in generative AI.\nContract value: SAR 900,000\nDuration: 6 months\nTeam: 2 Drone Pilots\n"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Please build a nice website for us. " * 10,
+        "A tender\nAn agency\nM1. At least 1 completed project in generative AI.\nThe price will be agreed later. We need it very soon.",
+        "A tender\nAn agency\nM1. At least 1 completed project in generative AI.\nContract value: SAR 900,000\nDuration: 6 months\nTeam: 2 Drone Pilots\n",
+    ],
+)
 def test_a_file_without_enough_details_leads_to_questions(analyse, text):
     run = load(analyse(store.add_tender("a.txt", text.encode())))
     assert (run.status, run.result["decision"]) == ("waiting", "ask_first"), run.error
     assert run.result["questions"]
 
 
-@pytest.mark.parametrize("name, content", [("offer.docx", b"x" * 500), ("short.txt", b"hello"), ("broken.pdf", b"%PDF-1.4 nothing here" * 20)])
+@pytest.mark.parametrize(
+    "name, content",
+    [("offer.docx", b"x" * 500), ("short.txt", b"hello"), ("broken.pdf", b"%PDF-1.4 nothing here" * 20)],
+)
 def test_bad_files_get_a_clear_message(name, content):
     with pytest.raises(ValueError, match="file"):
-        store.read_file(name, content)
+        documents.read_file(name, content)
 
 
 def test_agree_and_disagree_are_final(analyse):
@@ -109,11 +131,9 @@ def test_a_restart_marks_working_runs_as_stopped():
 
 def test_the_agent_reads_what_is_in_the_file():
     """Our list and the PDF files must say the same, also when a sentence takes two lines."""
-    for t in json.loads((agent.settings().data_dir / "tenders.json").read_text()):
-        if t.get("example"):
-            continue
+    for t in json.loads((agent.settings().data_dir / "practice_tenders.json").read_text()):
         saved = store.tender(t["id"])
         assert [r["text"] for r in store.requirements(saved)] == t["requirements"]
-        terms = store.contract(saved["document"])
+        terms = documents.contract(saved["document"])
         assert (terms["value"], terms["months"], terms["team"]) == (t["value"], t["months"], t["team"])
         assert all(r["page"] > 1 for r in store.requirements(saved))

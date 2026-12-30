@@ -37,9 +37,18 @@ def tools_are_down(_: Request, error: mcp_client.ServerDown) -> JSONResponse:
 
 # ---- Tenders ------------------------------------------------------------------
 
+
 def short(run: Run) -> dict:
-    return {"id": run.id, "tender_id": run.tender_id, "number": run.number, "status": run.status, "mode": run.mode, "created_at": run.created_at.isoformat(),
-            "seconds": run.seconds, "decision": (run.result or {}).get("decision")}
+    return {
+        "id": run.id,
+        "tender_id": run.tender_id,
+        "number": run.number,
+        "status": run.status,
+        "mode": run.mode,
+        "created_at": run.created_at.isoformat(),
+        "seconds": run.seconds,
+        "decision": (run.result or {}).get("decision"),
+    }
 
 
 def all_runs() -> list[dict]:
@@ -50,7 +59,10 @@ def all_runs() -> list[dict]:
 @app.get("/api/tenders")
 def list_tenders() -> list[dict]:
     found = all_runs()
-    return [{k: v for k, v in t.items() if k != "document"} | {"runs": [r for r in found if r["tender_id"] == t["id"]]} for t in store.tenders()]
+    return [
+        {k: v for k, v in t.items() if k != "document"} | {"runs": [r for r in found if r["tender_id"] == t["id"]]}
+        for t in store.tenders()
+    ]
 
 
 @app.get("/api/tenders/{tender_id}")
@@ -59,7 +71,10 @@ def get_tender(tender_id: str) -> dict:
         tender = store.tender(tender_id)
     except ValueError as error:
         raise HTTPException(404, "I can't find that tender.") from error
-    return tender | {"requirements": store.requirements(tender), "runs": [r for r in all_runs() if r["tender_id"] == tender_id]}
+    return tender | {
+        "requirements": store.requirements(tender),
+        "runs": [r for r in all_runs() if r["tender_id"] == tender_id],
+    }
 
 
 @app.post("/api/tenders")
@@ -68,8 +83,8 @@ def add_tender(file: UploadFile) -> dict:
     if (file.size or 0) > settings().max_file_mb * 1_000_000:
         raise HTTPException(413, "This file is too big.")
     try:
-        reader = {"read_card": brains.read_card} if settings().live_ready else {}
-        return {"id": store.add_tender((file.filename or "")[-120:], file.file.read(), **reader)}
+        reader = brains.read_card if settings().live_ready else None
+        return {"id": store.add_tender((file.filename or "")[-120:], file.file.read(), reader)}
     except ValueError as error:
         raise HTTPException(422, str(error)) from error
 
@@ -104,10 +119,18 @@ def get_file(tender_id: str, download: bool = False) -> Response:
         raise HTTPException(404, "I can't find that tender.") from error
     kind = "application/pdf" if file.name.lower().endswith(".pdf") else "text/plain; charset=utf-8"
     how = "attachment" if download else "inline"
-    return Response(file.content, media_type=kind, headers={"X-Content-Type-Options": "nosniff", "Content-Disposition": f"{how}; filename*=UTF-8''{quote(file.name)}"})
+    return Response(
+        file.content,
+        media_type=kind,
+        headers={
+            "X-Content-Type-Options": "nosniff",
+            "Content-Disposition": f"{how}; filename*=UTF-8''{quote(file.name)}",
+        },
+    )
 
 
 # ---- Runs ---------------------------------------------------------------------
+
 
 class NewRun(BaseModel):
     tender_id: str
@@ -129,7 +152,9 @@ def find(run_id: str) -> Run:
 
 @app.get("/api/runs")
 def list_runs() -> list[dict]:
-    titles = {t["id"]: {k: t.get(k) for k in ("title", "title_ar", "agency", "agency_ar", "logo")} for t in store.tenders()}
+    titles = {
+        t["id"]: {k: t.get(k) for k in ("title", "title_ar", "agency", "agency_ar", "logo")} for t in store.tenders()
+    }
     return [r | titles[r["tender_id"]] for r in all_runs()]
 
 
@@ -143,8 +168,17 @@ def start(body: NewRun) -> dict:
 @app.get("/api/runs/{run_id}")
 def get_run(run_id: str) -> dict:
     run = find(run_id)
-    before = next((r for r in all_runs() if r["tender_id"] == run.tender_id and r["number"] < run.number and r["decision"]), None)
-    return short(run) | {"previous": before, "result": run.result, "usage": run.usage, "error": run.error, "decisions": run.decisions, "trace": tracing.link(run_id)}
+    before = next(
+        (r for r in all_runs() if r["tender_id"] == run.tender_id and r["number"] < run.number and r["decision"]), None
+    )
+    return short(run) | {
+        "previous": before,
+        "result": run.result,
+        "usage": run.usage,
+        "error": run.error,
+        "decisions": run.decisions,
+        "trace": tracing.link(run_id),
+    }
 
 
 @app.get("/api/runs/{run_id}/events")
@@ -164,7 +198,9 @@ async def stream(run_id: str, request: Request, last_event_id: Annotated[int, He
                 return
             await asyncio.sleep(0.25)
 
-    return StreamingResponse(feed(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    return StreamingResponse(
+        feed(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"}
+    )
 
 
 @app.post("/api/runs/{run_id}/continue")
@@ -185,11 +221,20 @@ def decide(run_id: str, body: Decision) -> dict:
 def download(run_id: str) -> JSONResponse:
     """Everything about one run in one file: the tender, the answer, the decisions and every step."""
     run = get_run(run_id)
-    everything = {"note": "Our company, the rules and the past bids are mock data.", "tender": store.tender(run["tender_id"]), "run": run, "steps": events.after(run_id)}
-    return JSONResponse(everything, headers={"Content-Disposition": f'attachment; filename="fursa-{run["tender_id"]}-run-{run["number"]}.json"'})
+    everything = {
+        "note": "Our company, the rules and the past bids are mock data.",
+        "tender": store.tender(run["tender_id"]),
+        "run": run,
+        "steps": events.after(run_id),
+    }
+    return JSONResponse(
+        everything,
+        headers={"Content-Disposition": f'attachment; filename="fursa-{run["tender_id"]}-run-{run["number"]}.json"'},
+    )
 
 
 # ---- Our company ----------------------------------------------------------------
+
 
 class Available(BaseModel):
     available: bool
@@ -202,6 +247,7 @@ def get_company() -> dict:
 
 class MoneyRules(BaseModel):
     """All in percent. The limits keep partner + guarantee + margin below 100% of the price."""
+
     overhead_pct: float = Field(ge=0, le=100)
     contingency_pct: float = Field(ge=0, le=50)
     guarantee_pct: float = Field(ge=0, le=10)
@@ -236,21 +282,21 @@ def reset() -> dict:
 
 # ---- How it works -------------------------------------------------------------
 
+
 @app.get("/api/settings")
 def public_settings() -> dict:
     s = settings()
-    return {"live_ready": s.live_ready, "model": s.openai_model, "langfuse": s.langfuse_public_url if tracing.client() else None}
+    return {
+        "live_ready": s.live_ready,
+        "model": s.openai_model,
+        "langfuse": s.langfuse_public_url if tracing.client() else None,
+    }
 
 
 @app.get("/api/tools")
 def list_tools() -> list[dict]:
     """Asked from the MCP server itself, so this list is always true."""
     return [{"name": t["name"], "description": t["description"]} for t in mcp_client.tools()]
-
-
-@app.get("/api/live")
-def alive() -> dict:
-    return {"ok": True}
 
 
 @app.get("/api/health")
@@ -265,9 +311,17 @@ def health() -> JSONResponse:
         with session() as s:
             return s.execute(text("select 1")).scalar() == 1
 
-    parts = {"database": works(database), "rule search": works(rag.ready), "MCP server": works(mcp_client.tools), "prediction model": works(predict.model)}
+    parts = {
+        "database": works(database),
+        "rule search": works(rag.ready),
+        "MCP server": works(mcp_client.tools),
+        "prediction model": works(predict.model),
+    }
     ready = all(v == "ok" for v in parts.values())
-    parts |= {"OpenAI": "key set" if settings().live_ready else "no key", "Langfuse": works(tracing.client().auth_check) if tracing.client() else "off"}
+    parts |= {
+        "OpenAI": "key set" if settings().live_ready else "no key",
+        "Langfuse": works(tracing.client().auth_check) if tracing.client() else "off",
+    }
     return JSONResponse(parts, 200 if ready else 503)
 
 

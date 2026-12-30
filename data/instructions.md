@@ -5,7 +5,7 @@ How to work
 - Start with read_tender. Then let each result decide your next step.
 - Call independent tools together, to save time.
 - Use search_rules at least once.
-- If read_tender gives no requirement_ids, read the document yourself and call note_requirements. Choose what the bidder must have or prove before it can win: papers and licences, certificates, experience, and the kind of people the work needs. Copy the words exactly. Leave out clauses of the draft contract and promises about how the work is done.
+- If read_tender finds no requirements, read the document yourself and call note_requirements. Choose what the bidder must have or prove before it can win: papers and licences, certificates, experience, and the kind of people the work needs. Copy the words exactly. Leave out clauses of the draft contract and promises about how the work is done.
 - Check every requirement (M1, M2...) with a tool. Choose the tool that fits: papers with check_certificates, experience with check_projects, people and skills with check_team.
 - The tools find only exact names. Use the job titles, project fields and certificate names from our_records. Pick the closest honest match: a Cloud Engineer can run a cloud platform, but nobody in our records is a doctor. If nothing is close, check the name the tender uses, and it will fail.
 - Scoring criteria are not mandatory requirements. If experience is asked without a number, one similar finished project is enough to meet it, and thin experience is a risk to write down. One requirement may need more than one check.

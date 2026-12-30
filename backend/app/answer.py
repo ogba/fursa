@@ -9,6 +9,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from . import rag
+from .config import settings
 
 
 class Strict(BaseModel):
@@ -27,6 +28,7 @@ class Quote(Strict):
 
 class Answer(Strict):
     """Hand in the finished answer, on its own. It is compared with your tool results and comes back if something is wrong."""
+
     decision: Literal["bid", "bid_with_partner", "raise_price", "no_bid", "ask_first"]
     summary: str = Field(description="Two to four short, simple sentences with the main reasons.")
     requirements: list[RequirementAnswer]
@@ -40,6 +42,11 @@ class Answer(Strict):
 
 def _tidy(text: str) -> str:
     return " ".join(text.split()).lower()
+
+
+def _small_rise(cost: dict) -> bool:
+    price = cost["lowest_good_price"]
+    return bool(price) and price <= cost["contract_value"] * (1 + settings().max_price_rise_pct / 100)
 
 
 def problems(requirements: list[dict], book: dict, a: Answer) -> list[str]:
@@ -65,6 +72,8 @@ def problems(requirements: list[dict], book: dict, a: Answer) -> list[str]:
             out.append(f"{x.id}: you say we don't meet it, but the check passed.")
         elif x.status == "met_by_partner" and x.id not in book["partners"].get(a.partner_id, []):
             out.append(f"{x.id}: the tools did not confirm that partner {a.partner_id or '(none)'} may cover this.")
+        elif x.status == "met_by_partner" and any(c["tool"] == "check_projects" and not c["ok"] for c in checks):
+            out.append(f"{x.id}: a partner can bring people and certificates, but not our missing experience.")
 
     # Quotes are real words from rules the agent found.
     if not a.quotes:
@@ -89,10 +98,16 @@ def problems(requirements: list[dict], book: dict, a: Answer) -> list[str]:
         if (a.decision == "bid_with_partner") != ("met_by_partner" in statuses):
             out.append("Say bid_with_partner when a partner covers a requirement, and only then.")
     if a.decision == "raise_price" and (blocked or not book["compared"] or not cost or cost["good_enough"]):
-        out.append("raise_price needs: every requirement covered, the ways to deliver compared, and a margin that is too low.")
+        out.append(
+            "raise_price needs: every requirement covered, the ways to deliver compared, and a margin that is too low."
+        )
+    if a.decision == "raise_price" and cost and not _small_rise(cost):
+        out.append(f"The price would have to rise by more than {settings().max_price_rise_pct:g}%. That is a no_bid.")
     profitable = not book["compared"] or any(c["good_enough"] for c in book["costs"].values())
     if a.decision == "no_bid" and "not_met" not in statuses and profitable:
-        out.append("Nothing you found rules this out. no_bid needs a missing requirement, or no way to make enough profit.")
+        out.append(
+            "Nothing you found rules this out. no_bid needs a missing requirement, or no way to make enough profit."
+        )
     if a.decision == "ask_first" and (not a.questions or (wanted and "unclear" not in statuses and book["costs"])):
         out.append("ask_first needs something unclear or missing, and questions for the agency.")
     return out

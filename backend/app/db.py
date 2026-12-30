@@ -66,7 +66,9 @@ class Event(Base):
 
 @cache
 def engine():
-    return create_engine(settings().database_url.replace("postgresql://", "postgresql+psycopg://", 1), pool_pre_ping=True)
+    return create_engine(
+        settings().database_url.replace("postgresql://", "postgresql+psycopg://", 1), pool_pre_ping=True
+    )
 
 
 @contextmanager
