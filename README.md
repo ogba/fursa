@@ -31,12 +31,23 @@ A person makes the final decision. You can follow every step of the agent, and c
 
 ## Screens
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/etimad-dark.png">
+  <img src="docs/images/etimad-light.png" alt="A tender goes from Etimad to Fursa, the agent checks it, and you decide">
+</picture>
+
+The idea behind Fursa: a tender comes in, the agent checks it, and you decide. The link to Etimad is a preview.
+
 | | |
 |---|---|
-| ![The walkthrough of a tender](docs/images/walkthrough.png) | ![The advice, with the chat beside it](docs/images/recommendation.png) |
-| **Walkthrough.** One question on each slide, and the advice at the end. | **Recommendation.** The advice, the numbers behind it, and a chat about the tender. |
-| ![The profit in the walkthrough](docs/images/profit.png) | ![The steps of the agent](docs/images/execution.png) |
-| **Profit.** Where the money goes, and the margin of each way to do the work. | **Execution.** Each step of the agent, with a replay. |
+| ![An example tender with its document](docs/images/tender.png) | ![The advice, with the chat beside it](docs/images/recommendation.png) |
+| **Tender.** The document, the main facts, and one button to start the agent. | **Recommendation.** The advice, the numbers behind it, and a chat about the tender. |
+| ![The walkthrough of a tender](docs/images/walkthrough.png) | ![The profit in the walkthrough](docs/images/profit.png) |
+| **Walkthrough.** One question on each slide, and the advice at the end. | **Profit.** Where the money goes, and the margin of each way to do the work. |
+
+![The steps of the agent](docs/images/execution.png)
+
+**Execution.** Each step of the agent, with a replay.
 
 ## Run it
 
