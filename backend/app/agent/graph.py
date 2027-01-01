@@ -1,25 +1,3 @@
-"""The agent as a LangGraph graph. Each box is one function in this file.
-
-    think -> use_tools -> think -> ... -> check -> you_decide
-      ^                                     |           |
-      +------ the answer is wrong ----------+           |
-      +------ "look again" -----------------------------+
-
-    Name of the step   Function in this file         What it does
-    think              choose_next_action()          asks the AI model (or the built-in rules) for the next tools
-    use_tools          run_requested_tools()         calls them on the MCP server
-    check              validate_answer()             compares the answer with what the tools found
-    you_decide         wait_for_manager_decision()   waits for a person
-
-The names of the steps are short, because the screen shows them and saved evaluations use them.
-
-Every function gets the state and returns a Command. A Command says two things:
-    update   the fields of the state that are new
-    goto     the name of the next step
-
-LangGraph saves the state after every step, so a stopped evaluation can go on from there.
-"""
-
 import atexit
 import copy
 import json
@@ -385,7 +363,7 @@ def get_agent() -> CompiledStateGraph:
     workflow = StateGraph(AgentState)
     workflow.add_node("think", choose_next_action)
     workflow.add_node("use_tools", run_requested_tools)
-    workflow.add_node("check", validate_answer)
+    workflow.add_node("check", validate_answer)  # the guardrails check
     workflow.add_node("you_decide", wait_for_manager_decision)
     workflow.set_entry_point("think")
 

@@ -34,7 +34,7 @@ class TrainedWinModel(NamedTuple):
     number_of_bids: int
 
 
-@cache  # train once, in under a second, and then keep the model in memory
+@cache  # train once, in under a second, and then keep the model in memory. That is why the cache is here
 def get_trained_model() -> TrainedWinModel:
     """Learn from the past bids. setup.py calls this at the start, so the first prediction is fast."""
     # Step 1: Read the past bids
@@ -52,6 +52,7 @@ def get_trained_model() -> TrainedWinModel:
 
     # Step 4: Learn
     pipeline = make_pipeline(prepare_columns, LogisticRegression())
+    # It learns the relation between the facts of a bid and the outcome: "won" is 0 or 1
     pipeline.fit(training_bids, training_bids["won"])
 
     # Step 5: Test it on the bids it never saw

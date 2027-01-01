@@ -144,8 +144,8 @@ def _search_qdrant(question: str) -> list[models.ScoredPoint]:
     meaning_vector = list(get_meaning_model().embed([question]))[0].tolist()
     exact_words_vector = list(get_exact_words_model().query_embed(question))[0]
 
-    # Step 2: Search twice, and join the two lists by rank. RRF (reciprocal rank fusion) gives a
-    # high place to a rule that is near the top of both lists.
+    # Step 2: Combine the two vectors into one query, and ask Qdrant for the best matches. The two searches
+    # are independent. RRF (reciprocal rank fusion) joins the two lists by rank
     search_result = get_qdrant_client().query_points(
         settings().qdrant_collection,
         prefetch=[
