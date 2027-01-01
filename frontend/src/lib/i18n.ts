@@ -48,8 +48,6 @@ export const sar = (n: number) => {
   return lang === "ar" ? `${amount} ر.س` : `SAR ${amount}`;
 };
 export const pct = (n: number) => figure(`${n}%`.replace("-", "−"));
-/** Text that keeps its own direction inside a sentence, such as a name or "M3". */
-export const own = (text: string) => `\u2068${text}\u2069`;
 export const day = (iso: string) =>
   new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "short", year: "numeric" });
 /** Whole days from today until a date. */
