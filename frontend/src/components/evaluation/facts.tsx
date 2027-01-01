@@ -1,5 +1,5 @@
 /** What the tools found, as people read it: certificates, people, projects, partners.
- *  The slides, the inspector and the result all use these lists. */
+ *  The inspector and the chat use these lists. */
 import { CircleCheck, CircleX, UserRound } from "lucide-react";
 import type { ReactNode } from "react";
 import { day, pct, t, tx } from "@/lib/i18n";
@@ -111,7 +111,7 @@ export type Partner = {
   bidder_must_hold_it?: boolean;
 };
 
-function describePartner(partner: Partner): string {
+export function describePartner(partner: Partner): string {
   if (partner.usable) return t("Can help");
   if (partner.bidder_must_hold_it) return t("We must hold it ourselves");
   return partner.share_allowed ? t("Not free") : t("Wants too much");

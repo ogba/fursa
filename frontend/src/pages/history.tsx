@@ -101,10 +101,10 @@ export default function HistoryPage({ settings }: { settings: Settings | null })
 
 function EvaluationsTable({ evaluations, settings }: { evaluations: Evaluation[]; settings: Settings | null }) {
   return (
-    <div className="overflow-hidden rounded-xl border">
+    <div className="overflow-hidden rounded-xl border bg-card">
       <Table>
         <TableHeader>
-          <TableRow className="bg-muted/40 hover:bg-muted/40">
+          <TableRow className="hover:bg-transparent">
             <TableHead className="ps-4">{t("Tender")}</TableHead>
             <TableHead className="hidden sm:table-cell">{t("Advice")}</TableHead>
             <TableHead className="hidden md:table-cell">{t("Status")}</TableHead>

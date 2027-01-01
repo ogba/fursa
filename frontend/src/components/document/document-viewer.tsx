@@ -161,7 +161,7 @@ export default function DocumentViewer({ tender, page = 1, mark }: { tender: Ten
   return (
     <section
       data-testid="document-viewer"
-      className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border bg-background"
+      className="flex h-full min-h-0 flex-col overflow-hidden rounded-xl border bg-card"
       aria-label={t("The tender document")}
     >
       <header className="flex h-12 shrink-0 items-center gap-1 border-b ps-4 pe-2">

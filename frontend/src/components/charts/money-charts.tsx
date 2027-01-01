@@ -21,7 +21,7 @@ const COST_ROW = { normal: 34, compact: 26 };
 const MARGIN_ROW = { normal: 52, compact: 37 };
 type Size = "normal" | "compact";
 /** Phones have less room, so the names get less and the numbers get more. */
-const getNameWidth = (isMobile: boolean) => (isMobile ? 104 : 152);
+const getNameWidth = (isMobile: boolean) => (isMobile ? 104 : 166);
 
 /** From the price at the top, each cost takes a piece away. What is left at the bottom is the profit. */
 export function PriceToProfitChart({
@@ -112,7 +112,7 @@ export function PriceToProfitChart({
               );
             }}
           />
-          <Bar dataKey="range" radius={4} isAnimationActive={false}>
+          <Bar dataKey="range" radius={2} isAnimationActive={false}>
             {rows.map((row) => (
               <Cell key={row.name} fill={row.color} />
             ))}
@@ -159,7 +159,10 @@ export function MarginChart({ ways, minimum, size = "normal", isNarrow = false }
             type="number"
             hide
             reversed={isArabic}
-            domain={[Math.min(0, ...margins) * 1.9, Math.max(minimum, ...margins) * (isMobile ? 1.8 : 1.35)]}
+            domain={[
+              Math.min(0, ...margins) * (isMobile ? 3 : 2.1),
+              Math.max(minimum, ...margins) * (isMobile ? 1.8 : 1.35),
+            ]}
           />
           <YAxis
             type="category"
@@ -182,7 +185,7 @@ export function MarginChart({ ways, minimum, size = "normal", isNarrow = false }
               fontSize: 12,
             }}
           />
-          <Bar dataKey="margin_pct" radius={4} isAnimationActive={false}>
+          <Bar dataKey="margin_pct" radius={2} isAnimationActive={false}>
             {rows.map((row) => (
               <Cell key={row.name} fill={row.good_enough ? "var(--success)" : "var(--chart-2)"} />
             ))}

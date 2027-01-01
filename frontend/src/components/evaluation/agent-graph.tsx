@@ -13,7 +13,7 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import { Brain, ListChecks, UserCheck, Wrench, type LucideIcon } from "lucide-react";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { BaseNode } from "@/components/base-node";
 import { Spinner } from "@/components/ui/spinner";
 import type { AgentStep, Place } from "@/lib/execution";
@@ -45,24 +45,24 @@ type Layout = {
 type Size = { width: number; height: number };
 
 const PADDING = "20px";
-const PLACE_SIZE = { width: 200, height: 62 };
-const TOOL_SIZE = { width: 160, height: 32 };
+const PLACE_SIZE = { width: 200, height: 68 };
+const TOOL_SIZE = { width: 158, height: 44 };
 
 /** Wide screens: thinking and checking in the first row, the tools in the second. */
 const WIDE: Layout = {
   width: 1080,
-  places: { think: { x: 0, y: 0 }, check: { x: 440, y: 0 }, you_decide: { x: 880, y: 0 }, use_tools: { x: 0, y: 140 } },
-  server: { x: 232, y: 112 },
-  serverSize: { width: 848, height: 118 },
-  toolAt: (i) => ({ x: 14 + (i % 5) * 165, y: 34 + Math.floor(i / 5) * 40 }),
+  places: { think: { x: 0, y: 0 }, check: { x: 440, y: 0 }, you_decide: { x: 880, y: 0 }, use_tools: { x: 0, y: 146 } },
+  server: { x: 232, y: 106 },
+  serverSize: { width: 848, height: 148 },
+  toolAt: (i) => ({ x: 14 + (i % 5) * 165, y: 38 + Math.floor(i / 5) * 50 }),
 };
 /** Phones: the workflow at one side, the tools at the other. */
 const NARROW: Layout = {
   width: 412,
-  places: { think: { x: 0, y: 0 }, use_tools: { x: 0, y: 130 }, check: { x: 0, y: 260 }, you_decide: { x: 0, y: 390 } },
+  places: { think: { x: 0, y: 0 }, use_tools: { x: 0, y: 157 }, check: { x: 0, y: 314 }, you_decide: { x: 0, y: 472 } },
   server: { x: 224, y: 0 },
-  serverSize: { width: 188, height: 452 },
-  toolAt: (i) => ({ x: 14, y: 38 + i * 41 }),
+  serverSize: { width: 188, height: 540 },
+  toolAt: (i) => ({ x: 14, y: 38 + i * 49 }),
 };
 
 const PLACE_LOOKS: Record<Place, { Icon: LucideIcon; name: () => string; about: () => string }> = {
@@ -87,7 +87,7 @@ const Handles = () =>
 /** How many times the agent was here. Once needs no number. */
 const Count = ({ n }: { n: number }) =>
   n > 1 && (
-    <span className="absolute -end-1.5 -top-2 rounded-full border bg-background px-1.5 text-[0.625rem] leading-4 font-medium text-muted-foreground tabular-nums">
+    <span className="absolute -end-1.5 -top-2 rounded-full border bg-background px-1.5 text-[0.6875rem] leading-4 text-muted-foreground tabular-nums">
       ×{n}
     </span>
   );
@@ -101,22 +101,17 @@ function PlaceNode({ data }: NodeProps<Node<PlaceData>>) {
       data-active={data.isActive}
       dir={getLang() === "ar" ? "rtl" : "ltr"}
       className={cn(
-        "flex items-center gap-3 rounded-xl px-3 shadow-xs transition-[border-color,box-shadow] duration-300 hover:ring-0",
+        "flex items-center gap-3 rounded-lg px-4 transition-[border-color,box-shadow] duration-300 hover:ring-0",
         !data.visits && "opacity-60",
-        data.isActive && "border-brand opacity-100 ring-3 ring-brand/15 hover:ring-3",
+        data.isActive && "border-go bg-go text-ink opacity-100",
       )}
     >
-      <span
-        className={cn(
-          "flex size-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground transition-colors duration-300",
-          data.isActive && "bg-brand text-background",
-        )}
-      >
-        {data.isWorking ? <Spinner /> : <Icon className="size-4" aria-hidden />}
-      </span>
+      {data.isWorking ? <Spinner className="size-5" /> : <Icon className="size-5" strokeWidth={1.5} aria-hidden />}
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[0.8125rem] font-medium">{name()}</span>
-        <span className="block truncate text-[0.6875rem] text-muted-foreground">{about()}</span>
+        <span className="block truncate text-[0.9375rem]">{name()}</span>
+        <span className={cn("block truncate text-xs", data.isActive ? "text-ink/75" : "text-muted-foreground")}>
+          {about()}
+        </span>
       </span>
       <Count n={data.visits} />
       <Handles />
@@ -129,8 +124,8 @@ const ServerNode = ({ data }: NodeProps<Node<{ size: Size; isActive: boolean }>>
     style={data.size}
     dir={getLang() === "ar" ? "rtl" : "ltr"}
     className={cn(
-      "rounded-xl border border-dashed bg-muted/40 px-3.5 pt-2.5 text-[0.6875rem] text-muted-foreground transition-colors duration-300",
-      data.isActive && "border-brand/60",
+      "rounded-xl border px-3.5 pt-2.5 text-[0.8125rem] text-muted-foreground transition-colors duration-300",
+      data.isActive && "border-go/70",
     )}
   >
     {t("The tools")} · {t("MCP server")}
@@ -144,13 +139,13 @@ const ToolNode = ({ data }: NodeProps<Node<ToolData>>) => (
     title={words.tool(data.tool)}
     dir={getLang() === "ar" ? "rtl" : "ltr"}
     className={cn(
-      "relative flex items-center gap-1.5 rounded-lg border border-transparent px-2.5 text-[0.71875rem] text-muted-foreground/80 transition-[background-color,border-color,color] duration-300",
+      "relative flex items-center gap-1.5 rounded-md border border-transparent px-3 text-[0.8125rem] leading-tight text-muted-foreground transition-[background-color,border-color,color] duration-300",
       data.calls > 0 && "border-border bg-card text-foreground",
-      data.isActive && "border-brand bg-brand/10 font-medium text-foreground",
+      data.isActive && "border-go bg-go text-ink",
     )}
   >
-    <span className="flex-1 truncate">{words.tool(data.tool)}</span>
-    {data.isWorking && <Spinner className="size-3 text-brand" />}
+    <span className="line-clamp-2 flex-1">{words.tool(data.tool)}</span>
+    {data.isWorking && <Spinner className="size-3.5" />}
     <Count n={data.calls} />
   </div>
 );
@@ -180,14 +175,17 @@ function Graph({ steps, current, isNarrow, openPlace }: Props) {
   const nodes = useMemo(() => createNodes(layout, steps, current, isArabic), [layout, steps, current, isArabic]);
   const edges = useMemo(() => createEdges(isNarrow, steps, current, isArabic), [isNarrow, steps, current, isArabic]);
 
+  // The room changes with the window, the menu and the chat
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const onResize = () => fitView({ padding: PADDING });
-    addEventListener("resize", onResize);
-    return () => removeEventListener("resize", onResize);
-  }, [fitView]);
+    const observer = new ResizeObserver(() => fitView({ padding: PADDING }));
+    observer.observe(box.current!);
+    return () => observer.disconnect();
+  }, [fitView, isNarrow]);
 
   return (
     <ReactFlow
+      ref={box}
       key={`${isNarrow}`}
       nodes={nodes}
       edges={edges}
@@ -298,14 +296,14 @@ function createEdges(isNarrow: boolean, steps: AgentStep[], current: AgentStep |
       type: "smoothstep",
       pathOptions: { offset: 10 },
       label,
-      labelStyle: { fill: "var(--muted-foreground)", fontSize: 11 },
+      labelStyle: { fill: "var(--muted-foreground)", fontSize: 13 },
       animated: isActive,
       className: isActive ? "is-active" : undefined,
       markerEnd: {
         type: MarkerType.ArrowClosed,
         width: 14,
         height: 14,
-        color: isActive ? "var(--brand)" : "var(--muted-foreground)",
+        color: isActive ? "var(--go)" : "var(--muted-foreground)",
       },
       // The agent goes back from the tools to thinking, so this line has two arrows
       markerStart:
@@ -315,7 +313,7 @@ function createEdges(isNarrow: boolean, steps: AgentStep[], current: AgentStep |
               width: 14,
               height: 14,
               orient: "auto-start-reverse",
-              color: isActive ? "var(--brand)" : "var(--muted-foreground)",
+              color: isActive ? "var(--go)" : "var(--muted-foreground)",
             }
           : undefined,
     };

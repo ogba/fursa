@@ -1,9 +1,9 @@
 /** The business facts behind the advice, one slide at a time. You move with Next. Nothing moves by itself. */
-import { ArrowLeft, ArrowRight, CircleCheck, CircleX, Minus } from "lucide-react";
+import { ArrowLeft, ArrowRight, CircleCheck } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
-import { MarginChart, PriceToProfitChart } from "@/components/charts/money-charts";
-import { CertificateList, PartnerList, ProjectList, RequirementTexts, TeamList } from "@/components/evaluation/facts";
+import { AdviceBlock } from "@/components/evaluation/advice-block";
+import { SlideFacts } from "@/components/evaluation/slide-facts";
 import { Button } from "@/components/ui/button";
 import type { Run, Step, Tender } from "@/lib/api";
 import { getLang, t } from "@/lib/i18n";
@@ -11,6 +11,10 @@ import { cn } from "@/lib/utils";
 import { buildSlides, type Slide, type Topic } from "@/lib/walkthrough";
 
 const TONES = { good: "text-success", bad: "text-danger", warn: "text-warning", calm: "text-foreground" };
+const STRIPE_TONES = { good: "text-go", bad: "text-stop", warn: "text-wait", calm: "text-ask" };
+/** A gap that a partner covers is neither good nor bad. */
+const toneOf = (slide: Slide) => (slide.covered ? "warn" : slide.tone);
+const SLOW_START = [0.22, 1, 0.36, 1] as const;
 
 export function Walkthrough({ run, tender, events }: { run: Run; tender: Tender; events: Step[] }) {
   const slides = useMemo(() => buildSlides(events, run, tender), [events, run, tender]);
@@ -33,53 +37,49 @@ export function Walkthrough({ run, tender, events }: { run: Run; tender: Tender;
   });
 
   if (!slide) return <p className="text-sm text-muted-foreground">{t("No result")}</p>;
-  const slideDistance = 28 * direction * (getLang() === "ar" ? -1 : 1);
+  const slideDistance = 32 * direction * (getLang() === "ar" ? -1 : 1);
   return (
     <section
       data-testid="walkthrough"
-      className="@container flex min-h-[28rem] flex-1 flex-col overflow-hidden rounded-2xl border lg:max-h-[46rem]"
+      className="dark @container flex flex-col overflow-hidden rounded-4xl border bg-background text-foreground lg:h-[calc(100svh-17rem)] lg:max-h-[50rem] lg:min-h-[36rem]"
       aria-label={t("Walkthrough")}
     >
+      <Progress slides={slides} index={index} goTo={goTo} />
       <AnimatePresence mode="wait" initial={false}>
         <motion.article
           key={slide.topic}
           initial={{ opacity: 0, x: slideDistance }}
           animate={{ opacity: 1, x: 0 }}
           exit={{ opacity: 0, x: -slideDistance / 2 }}
-          transition={{ duration: 0.2, ease: "easeOut" }}
-          className="grid min-h-0 flex-1 content-center gap-8 px-6 py-8 sm:px-10 @2xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] @2xl:content-stretch @2xl:gap-8 @2xl:px-8 @5xl:gap-14 @5xl:px-14 @2xl:py-2.5"
+          transition={{ duration: 0.28, ease: SLOW_START }}
+          className="grid min-h-0 flex-1 grid-cols-1 gap-6 px-4 pt-6 pb-4 @2xl:grid-rows-1 @2xl:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] @2xl:px-6 @5xl:gap-8 @5xl:px-8"
           aria-live="polite"
         >
-          <div className="self-center">
-            <p className="text-[0.9375rem] text-muted-foreground">{slide.question}</p>
-            <p
-              className={cn(
-                "mt-2 font-semibold tracking-[-0.04em] text-balance",
-                slide.topic === "advice" ? "text-4xl leading-tight" : "text-6xl leading-none",
-                TONES[slide.tone],
-              )}
-            >
-              {slide.figure}
-            </p>
-            <h2 className="mt-4 text-xl leading-snug font-medium tracking-[-0.015em] text-pretty">{slide.headline}</h2>
-            {slide.covered && (
-              <p className="mt-3 inline-flex items-center gap-1.5 text-sm text-success">
-                <CircleCheck className="size-4" aria-hidden /> {t("A partner covers it")}
-              </p>
-            )}
-            {slide.topic === "advice" && (
-              <Button size="lg" className="mt-6" asChild>
+          {slide.topic === "advice" ? (
+            <AdviceBlock label={slide.question} result={slide.facts} className="min-h-80">
+              <Button
+                size="lg"
+                className="mt-7 h-auto min-h-11 max-w-full bg-ink py-2 whitespace-normal text-white hover:bg-ink/85"
+                asChild
+              >
                 <a href={`#/runs/${run.id}/result`}>
                   {run.status === "waiting" ? t("See the full result and decide") : t("See the full result")}
                 </a>
               </Button>
+            </AdviceBlock>
+          ) : (
+            <Answer slide={slide} />
+          )}
+          <div
+            className={cn(
+              "@container flex min-h-0 rounded-2xl @2xl:overflow-y-auto",
+              slide.topic !== "tender" && "bg-card p-4 @2xl:p-6",
             )}
-          </div>
-          <div className="flex min-h-0 @2xl:overflow-y-auto @2xl:border-s @2xl:ps-8 @5xl:ps-14">
-            <div className="my-auto w-full py-1">
+          >
+            <div className="my-auto w-full">
               {slide.topic === "advice" ? (
                 <Recap
-                  slides={slides.slice(1, -1)}
+                  slides={slides.slice(0, -1)}
                   open={(topic) => goTo(slides.findIndex((s) => s.topic === topic))}
                 />
               ) : (
@@ -89,123 +89,120 @@ export function Walkthrough({ run, tender, events }: { run: Run; tender: Tender;
           </div>
         </motion.article>
       </AnimatePresence>
-      <nav className="flex items-center gap-3 border-t px-3 py-3 sm:px-5" aria-label={t("Slides")}>
-        <Button
-          variant="outline"
-          size="icon-lg"
-          onClick={() => goTo(index - 1)}
-          disabled={index === 0}
-          aria-label={t("Back")}
-        >
-          <ArrowLeft className="rtl:rotate-180" aria-hidden />
+      <div className="flex items-center gap-2.5 px-4 pb-4 @2xl:px-6 @2xl:pb-6 @5xl:px-8">
+        <Button variant="outline" size="lg" onClick={() => goTo(index - 1)} disabled={index === 0}>
+          <ArrowLeft data-icon="inline-start" className="rtl:rotate-180" aria-hidden /> {t("Back")}
         </Button>
-        <ol className="flex min-w-0 flex-1 justify-center gap-1">
-          {slides.map((s, i) => (
-            <li key={s.topic} className="min-w-0 @max-2xl:flex-1">
-              <button
-                onClick={() => goTo(i)}
-                aria-current={i === index ? "step" : undefined}
-                aria-label={s.name}
-                className={cn(
-                  "w-full truncate rounded-md px-2.5 py-1.5 text-[0.8125rem] outline-none focus-visible:ring-2 focus-visible:ring-ring @max-2xl:px-0",
-                  i === index
-                    ? "font-medium text-foreground @2xl:bg-accent"
-                    : "text-muted-foreground hover:text-foreground",
-                )}
-              >
-                <span className="@max-2xl:hidden">{s.name}</span>
-                <span
-                  className={cn("block h-1 rounded-full @2xl:hidden", i <= index ? "bg-foreground" : "bg-border")}
-                />
-              </button>
-            </li>
-          ))}
-        </ol>
-        <Button size="lg" onClick={() => goTo(index + 1)} disabled={isLast} className="min-w-24">
+        <Button size="lg" onClick={() => goTo(index + 1)} disabled={isLast} className="min-w-28 max-sm:flex-1">
           {t("Next")} <ArrowRight data-icon="inline-end" className="rtl:rotate-180" aria-hidden />
         </Button>
-      </nav>
+      </div>
     </section>
   );
 }
 
-function SlideFacts({ slide }: { slide: Slide }) {
-  const { facts } = slide;
-  switch (slide.topic) {
-    case "tender":
-      return <RequirementTexts requirements={facts.needs} />;
-    case "certificates":
-      return <CertificateList certificates={facts} />;
-    case "people":
-      return <TeamList roles={facts} />;
-    case "projects":
-      return <ProjectList projects={facts} />;
-    case "partner":
-      return <PartnerList partners={facts} />;
-    case "profit":
-      return (
-        <div className="grid gap-4">
-          <PriceToProfitChart cost={facts.cost} size="compact" />
-          {facts.ways.length > 0 && (
-            <MarginChart ways={facts.ways} minimum={facts.cost.minimum_margin_pct} size="compact" />
-          )}
-        </div>
-      );
-    case "chance":
-      return <HundredBids chance={facts} />;
-    default:
-      return null;
-  }
-}
+type ProgressProps = { slides: Slide[]; index: number; goTo: (index: number) => void };
 
-/** A hundred bids like this one. The full ones are those we would win. */
-function HundredBids({ chance }: { chance: any }) {
-  const wonCount = Math.round(chance.win_chance_pct);
+/** Where you are. A slide you have seen keeps the colour of its answer, and the open one is a full block. */
+const Progress = ({ slides, index, goTo }: ProgressProps) => (
+  <nav className="px-4 pt-4 @2xl:px-6 @2xl:pt-6 @5xl:px-8" aria-label={t("Slides")}>
+    <ol className="flex gap-1 @2xl:gap-1.5">
+      {slides.map((slide, i) => (
+        <li
+          key={slide.topic}
+          className={cn(
+            "min-w-0 basis-0 transition-[flex-grow] duration-300 ease-out",
+            i === index ? "grow-[1.6]" : "grow",
+          )}
+        >
+          <button
+            onClick={() => goTo(i)}
+            aria-current={i === index ? "step" : undefined}
+            aria-label={slide.name}
+            className="group grid w-full gap-2 rounded-sm text-start outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-background"
+          >
+            <span
+              className={cn(
+                "block h-7 transition-opacity duration-300 @2xl:h-9",
+                i <= index ? STRIPE_TONES[toneOf(slide)] : "text-chart-2 opacity-50",
+                i === index ? "rounded-[3px] bg-current" : "stripes group-hover:opacity-100",
+              )}
+            />
+            <span
+              className={cn(
+                "truncate text-[0.8125rem] @max-3xl:hidden",
+                i === index ? "text-foreground" : "text-muted-foreground group-hover:text-foreground",
+              )}
+            >
+              {slide.name}
+            </span>
+          </button>
+        </li>
+      ))}
+    </ol>
+    <p className="mt-2.5 flex justify-between text-[0.8125rem] @3xl:hidden">
+      {slides[index].name}
+      <span className="text-muted-foreground tabular-nums" dir="ltr">
+        {index + 1} / {slides.length}
+      </span>
+    </p>
+  </nav>
+);
+
+/** The question at the top, and its answer in one figure and one sentence. */
+function Answer({ slide }: { slide: Slide }) {
+  const [, count, all] = slide.figure.match(/^(\d+)( .+)$/) ?? [null, slide.figure, ""];
   return (
-    <div className="grid justify-items-start gap-6">
-      <div className="grid grid-cols-10 gap-2" aria-hidden>
-        {Array.from({ length: 100 }, (_, i) => (
-          <motion.span
-            key={i}
-            initial={{ opacity: 0, scale: 0.6 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ delay: i * 0.003, duration: 0.2 }}
-            className={cn("size-4 rounded-full sm:size-5", i < wonCount ? "bg-brand" : "bg-muted ring-1 ring-border")}
-          />
-        ))}
+    <div className="@container flex flex-col justify-between gap-8 py-2 @2xl:py-3">
+      <p className="text-xl leading-snug tracking-[-0.015em] text-muted-foreground @5xl:text-2xl">{slide.question}</p>
+      <div>
+        <p
+          className={cn(
+            "text-[clamp(5rem,38cqi,10rem)] leading-[0.9] font-extralight tracking-[-0.025em] whitespace-nowrap",
+            TONES[toneOf(slide)],
+          )}
+        >
+          {count}
+          {all && <span className="text-[0.4em] tracking-[-0.03em]">{all}</span>}
+        </p>
+        <h2 className="mt-5 text-2xl leading-tight font-normal tracking-[-0.025em] text-pretty">{slide.headline}</h2>
+        {slide.covered && (
+          <p className="mt-3 inline-flex items-center gap-2 text-muted-foreground">
+            <CircleCheck className="size-4" aria-hidden /> {t("A partner covers it")}
+          </p>
+        )}
       </div>
-      <p className="text-sm text-muted-foreground">
-        {t("Similar projects we finished")}: {chance.similar_projects} ·{" "}
-        {t("Estimate from {n} mock bids", { n: parseInt(chance.learned_from) })}
-      </p>
     </div>
   );
 }
 
 /** The last slide: the answers that led to the advice. */
 const Recap = ({ slides, open }: { slides: Slide[]; open: (topic: Topic) => void }) => (
-  <ul className="-mx-3 divide-y">
-    {slides.map((slide) => {
-      const isGood = slide.tone === "good" || slide.covered;
-      const Icon = slide.tone === "calm" ? Minus : isGood ? CircleCheck : CircleX;
-      const color = slide.tone === "calm" ? "text-muted-foreground" : isGood ? "text-success" : "text-danger";
-      return (
-        <li key={slide.topic}>
-          <button
-            onClick={() => open(slide.topic)}
-            className="flex w-full items-center gap-3 rounded-md px-3 py-2 text-start outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring"
+  <ul className="divide-y">
+    {slides.map((slide) => (
+      <li key={slide.topic}>
+        <button
+          onClick={() => open(slide.topic)}
+          className="group flex w-full items-center gap-4 rounded-md py-2 text-start outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span
+            className={cn(
+              "w-20 shrink-0 text-2xl leading-none font-light tracking-[-0.04em] whitespace-nowrap tabular-nums",
+              TONES[toneOf(slide)],
+            )}
           >
-            <Icon className={cn("size-[1.125rem] shrink-0", color)} aria-hidden />
-            <span className="min-w-0 flex-1">
-              <span className="block text-sm font-medium">{slide.name}</span>
-              <span className="block text-[0.8125rem] text-muted-foreground">
-                {slide.headline} {slide.covered && `${t("A partner covers it")}.`}
-              </span>
+            {slide.figure}
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-[0.9375rem] leading-snug underline-offset-4 group-hover:underline">
+              {slide.name}
             </span>
-            <span className="text-sm font-semibold tabular-nums">{slide.figure}</span>
-          </button>
-        </li>
-      );
-    })}
+            <span className="block text-[0.8125rem] leading-snug text-muted-foreground">
+              {slide.headline} {slide.covered && `${t("A partner covers it")}.`}
+            </span>
+          </span>
+        </button>
+      </li>
+    ))}
   </ul>
 );

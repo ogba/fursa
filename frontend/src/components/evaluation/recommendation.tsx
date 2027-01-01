@@ -4,12 +4,13 @@ import { ChevronDown } from "lucide-react";
 import type { ReactNode } from "react";
 import { MarginChart, PriceToProfitChart, uniqueWays } from "@/components/charts/money-charts";
 import type { DocumentPlace } from "@/components/document/document-sheet";
+import { AdviceBlock } from "@/components/evaluation/advice-block";
 import { DecisionPanel } from "@/components/evaluation/decision-panel";
-import { AnswerLabel, DECISION_LOOKS } from "@/components/shared/badges";
+import { AnswerLabel } from "@/components/shared/badges";
 import { Section } from "@/components/shared/page";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
-import type { Decision, Run, Step, Tender } from "@/lib/api";
+import type { Run, Step, Tender } from "@/lib/api";
 import { both, getLang, list, num, pct, sar, t, tx } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
 import * as words from "@/lib/words";
@@ -27,7 +28,7 @@ export function Recommendation({ run, tender, steps, setRun, openDocument }: Pro
   return (
     <div className="@container">
       <div className="grid grid-cols-1 gap-8 @2xl:grid-cols-[minmax(0,1fr)_16rem] @5xl:grid-cols-[minmax(0,1fr)_20rem] @5xl:gap-10">
-        <div className="@container grid min-w-0 content-start gap-10">
+        <div className="@container grid min-w-0 content-start gap-12">
           <Advice run={run} />
           <Requirements run={run} tender={tender} steps={steps} openDocument={openDocument} />
           {result.cost && <Money result={result} />}
@@ -43,23 +44,14 @@ export function Recommendation({ run, tender, steps, setRun, openDocument }: Pro
 
 function Advice({ run }: { run: Run }) {
   const { result } = run;
-  const { Icon, color } = DECISION_LOOKS[result.decision as Decision];
   return (
     <section aria-label={t("The agent's advice")}>
-      <p className="text-sm text-muted-foreground">{t("The agent's advice")}</p>
-      <h2
-        data-testid="advice"
-        className="mt-1.5 flex items-center gap-3 text-[2rem] leading-tight font-semibold tracking-[-0.03em]"
-      >
-        <Icon className={cn("size-8 shrink-0", color)} strokeWidth={1.75} aria-hidden />
-        {words.decision(result.decision)}
-      </h2>
-      <p className="mt-2 max-w-prose text-[1.0625rem] leading-relaxed text-pretty">{words.reason(result)}</p>
+      <AdviceBlock label={t("The agent's advice")} result={result} className="min-h-60" />
       <KeyNumbers result={result} />
       {run.mode === "live" && (
-        <div className="mt-6 max-w-prose">
-          <h3 className="mb-2 text-sm font-medium">{t("In the agent's words")}</h3>
-          <div className="grid gap-1.5 text-sm leading-relaxed text-muted-foreground">
+        <div className="mt-8 max-w-[44rem]">
+          <h3 className="mb-3 text-xl font-normal tracking-[-0.025em]">{t("In the agent's words")}</h3>
+          <div className="grid gap-2 text-[0.9375rem] leading-relaxed text-muted-foreground">
             {words.sentences(result.summary).map((sentence) => (
               <p key={sentence}>
                 <bdi>{sentence}</bdi>
@@ -101,7 +93,7 @@ function KeyNumbers({ result }: { result: any }) {
   }
 
   return (
-    <dl className="mt-7 grid grid-cols-2 gap-x-8 gap-y-6 border-y py-5 @2xl:auto-cols-fr @2xl:grid-flow-col @2xl:grid-cols-none">
+    <dl className="mt-3 grid grid-cols-2 gap-px overflow-hidden rounded-2xl border bg-border @3xl:auto-cols-fr @3xl:grid-flow-col @3xl:grid-cols-none">
       <KeyNumber
         name={t("Requirements")}
         value={requirements.length ? t("{n} of {all}", { n: metCount, all: requirements.length }) : "0"}
@@ -141,12 +133,14 @@ function KeyNumbers({ result }: { result: any }) {
 type KeyNumberProps = { name: string; value: string; meaning: string; tone?: "good" | "bad" };
 
 const KeyNumber = ({ name, value, meaning, tone }: KeyNumberProps) => (
-  <div>
+  <div className="bg-card p-4 @lg:p-5">
     <dt className="text-[0.8125rem] text-muted-foreground">{name}</dt>
-    <dd className="mt-1 text-xl font-semibold tracking-[-0.02em] whitespace-nowrap tabular-nums">{value}</dd>
+    <dd className="mt-3 text-[1.375rem] leading-none font-light tracking-[-0.03em] @lg:text-[1.75rem] whitespace-nowrap tabular-nums">
+      {value}
+    </dd>
     <dd
       className={cn(
-        "mt-0.5 text-[0.8125rem] text-muted-foreground",
+        "mt-2 text-[0.8125rem] leading-snug text-muted-foreground",
         tone === "good" && "text-success",
         tone === "bad" && "text-danger",
       )}
@@ -174,7 +168,7 @@ function Requirements({ run, tender, steps, openDocument }: RequirementsProps) {
       {run.result.requirements.length === 0 && (
         <p className="text-sm text-muted-foreground">{t("The agent found no clear requirements in the document.")}</p>
       )}
-      <ul className="divide-y rounded-xl border" data-testid="requirements">
+      <ul className="divide-y rounded-xl border bg-card" data-testid="requirements">
         {run.result.requirements.map(({ id, status }: { id: string; status: string }) => {
           const requirement = texts.find((x) => x.id === id);
           return (
@@ -202,7 +196,7 @@ function Requirements({ run, tender, steps, openDocument }: RequirementsProps) {
                   {requirement && (
                     <Button
                       variant="link"
-                      className="no-print mt-1 h-auto p-0"
+                      className="no-print mt-1.5 h-auto p-0"
                       onClick={() => openDocument({ page: requirement.page, mark: requirement.text })}
                     >
                       {t("See it on page {n}", { n: requirement.page })}
@@ -236,9 +230,11 @@ function Money({ result }: { result: any }) {
             : t("All amounts are in Saudi riyal.")
         }
       >
-        <PriceToProfitChart cost={cost} />
+        <div className="rounded-xl border bg-card p-4 @lg:p-5">
+          <PriceToProfitChart cost={cost} />
+        </div>
         {!cost.good_enough && cost.lowest_good_price > 0 && (
-          <p className="mt-4 rounded-lg bg-muted px-4 py-3 text-sm">
+          <p className="mt-3 rounded-xl bg-muted px-5 py-4 text-sm">
             {t("For a margin of {n}, the price must be", { n: pct(cost.minimum_margin_pct) })}{" "}
             <b className="font-semibold tabular-nums">{sar(cost.lowest_good_price)}</b>{" "}
             <span className="text-muted-foreground">({t("{n} higher", { n: pct(priceRise) })})</span>
@@ -250,7 +246,9 @@ function Money({ result }: { result: any }) {
           title={t("Other ways to do the work")}
           description={t("The margin of each way. The line is the lowest margin we accept.")}
         >
-          <MarginChart ways={ways} minimum={cost.minimum_margin_pct} />
+          <div className="rounded-xl border bg-card p-4 @lg:p-5">
+            <MarginChart ways={ways} minimum={cost.minimum_margin_pct} />
+          </div>
         </Section>
       )}
     </>
@@ -274,7 +272,9 @@ function MoreDetails({ result }: { result: any }) {
       <DetailList title={t("Next steps")} lines={result.next_steps} />
       {result.quotes.map((quote: any) => (
         <Detail key={quote.rule_id + quote.quote} title={t("The rule: {title}", { title: both(quote, "title") })}>
-          <blockquote className="border-s-2 ps-3">{getLang() === "ar" ? quote.text_ar : `“${quote.quote}”`}</blockquote>
+          <blockquote className="border-s-2 border-brand ps-3">
+            {getLang() === "ar" ? quote.text_ar : `“${quote.quote}”`}
+          </blockquote>
         </Detail>
       ))}
     </div>
@@ -283,7 +283,7 @@ function MoreDetails({ result }: { result: any }) {
 
 const Detail = ({ title, children }: { title: string; children: ReactNode }) => (
   <section>
-    <h3 className="mb-2 text-sm font-semibold">{title}</h3>
+    <h3 className="mb-2 text-[0.9375rem] font-medium">{title}</h3>
     <div className="text-sm leading-relaxed text-pretty text-muted-foreground">{children}</div>
   </section>
 );

@@ -53,7 +53,7 @@ function LoadedEvaluation({ run, steps, loaded, setRun, tab, settings }: LoadedP
   const continueRun = () => act(async () => setRun(await api(`/runs/${run.id}/continue`, "POST")));
 
   return (
-    <div className={cn("flex flex-1 flex-col gap-5", hasResult && "pb-14") /* room for the chat button */}>
+    <div className={cn("flex flex-1 flex-col gap-6", hasResult && "pb-14") /* room for the chat button */}>
       <PageHeader
         title={both(tender, "title")}
         logoOf={tender}
@@ -86,7 +86,7 @@ function LoadedEvaluation({ run, steps, loaded, setRun, tab, settings }: LoadedP
       <ErrorMessage text={continueError} />
       {hasResult && (
         <Tabs value={view} onValueChange={(name) => (location.hash = `#/runs/${run.id}/${name}`)} className="no-print">
-          <TabsList variant="line" className="w-full justify-start gap-5 px-0 border-b" aria-label={t("This analysis")}>
+          <TabsList variant="line" className="w-full justify-start gap-6 px-0 border-b" aria-label={t("This analysis")}>
             <TabsTrigger value="result" className="flex-none px-0">
               {t("Recommendation")}
             </TabsTrigger>

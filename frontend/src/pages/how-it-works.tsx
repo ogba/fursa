@@ -24,7 +24,7 @@ import * as words from "@/lib/words";
 export default function HowItWorksPage({ settings }: { settings: Settings | null }) {
   const { data: tools, error } = useData<{ name: string; description: string }[]>("/tools");
   return (
-    <div className="grid gap-10">
+    <div className="grid gap-12">
       <PageHeader
         title={t("How it works")}
         description={t(
@@ -57,7 +57,7 @@ export default function HowItWorksPage({ settings }: { settings: Settings | null
               href={settings.langfuse}
               target="_blank"
               rel="noreferrer"
-              className="inline-flex items-center gap-1 text-foreground underline-offset-4 hover:underline"
+              className="inline-flex items-center gap-1 text-brand underline-offset-4 hover:underline"
             >
               {t("Open Langfuse")} <ExternalLink className="size-3.5" aria-hidden />
             </a>
@@ -73,7 +73,7 @@ export default function HowItWorksPage({ settings }: { settings: Settings | null
         <ErrorMessage text={error} />
         {!tools && !error && <Skeleton className="h-80 rounded-xl" />}
         {tools && (
-          <ul className="divide-y rounded-xl border">
+          <ul className="divide-y rounded-xl border bg-card">
             {tools.map((tool) => (
               <li key={tool.name} className="grid gap-x-6 gap-y-1 px-4 py-3 text-sm md:grid-cols-[15rem_1fr_auto]">
                 <span className="font-medium">{words.tool(tool.name)}</span>
@@ -94,7 +94,7 @@ export default function HowItWorksPage({ settings }: { settings: Settings | null
 
 const Explanation = ({ title, file, children }: { title: string; file: string; children: ReactNode }) => (
   <section className="flex flex-col">
-    <h2 className="text-[0.9375rem] font-semibold">{title}</h2>
+    <h2 className="text-xl font-normal tracking-[-0.025em]">{title}</h2>
     <p className="mt-1.5 flex-1 text-sm leading-relaxed text-pretty text-muted-foreground">{children}</p>
     <code className="mt-3 font-mono text-xs break-all text-muted-foreground" dir="ltr">
       {file}
@@ -113,10 +113,10 @@ const PartNode = ({ data: { Icon, name, technology, about } }: NodeProps<Node<Pa
     style={PART_SIZE}
     tabIndex={-1}
     dir={getLang() === "ar" ? "rtl" : "ltr"}
-    className="flex flex-col justify-center rounded-xl px-4 shadow-xs hover:ring-0"
+    className="flex flex-col justify-center rounded-lg px-4 hover:ring-0"
   >
-    <span className="flex items-center gap-2 text-sm font-medium">
-      <Icon className="size-4 text-brand" aria-hidden /> {name}
+    <span className="flex items-center gap-2 text-[0.9375rem]">
+      <Icon className="size-4 text-go" aria-hidden /> {name}
     </span>
     {technology && (
       <span className="mt-0.5 text-xs text-muted-foreground">
@@ -200,7 +200,7 @@ function Architecture() {
     style: { strokeDasharray: "4 4" },
   });
   return (
-    <div className="h-[36rem] rounded-xl border md:h-[19rem]">
+    <div className="dark h-[40rem] overflow-hidden rounded-4xl border bg-background text-foreground md:h-[22rem]">
       <ReactFlow
         key={`${isMobile}`}
         nodes={nodes}

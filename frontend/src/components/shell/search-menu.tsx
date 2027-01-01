@@ -45,7 +45,7 @@ export function SearchMenu() {
       <Button
         variant="outline"
         size="sm"
-        className="text-muted-foreground max-md:size-7 max-md:px-0 md:w-52 md:justify-start"
+        className="text-muted-foreground max-md:size-8 max-md:px-0 md:w-52 md:justify-start"
         onClick={() => setIsOpen(true)}
         aria-label={t("Search")}
       >

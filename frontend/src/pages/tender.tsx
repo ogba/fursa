@@ -33,7 +33,7 @@ export default function TenderPage({ id, settings }: { id: string; settings: Set
                 href={tender.source}
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex items-center gap-1 text-foreground underline-offset-4 hover:underline"
+                className="inline-flex items-center gap-1 text-brand underline-offset-4 hover:underline"
               >
                 {t("See it on their website")} <ExternalLink className="size-3.5" aria-hidden />
               </a>
@@ -76,7 +76,7 @@ export default function TenderPage({ id, settings }: { id: string; settings: Set
             )}
           </Section>
           {tender.runs.length > 0 && (
-            <Section title={t("Earlier analyses")} className="border-t pt-6">
+            <Section title={t("Earlier analyses")} className="border-t pt-7">
               <EvaluationList evaluations={tender.runs} />
             </Section>
           )}

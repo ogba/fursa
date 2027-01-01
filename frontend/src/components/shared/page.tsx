@@ -16,10 +16,12 @@ export function PageHeader({ title, description, actions, logoOf }: PageHeaderPr
   return (
     <header className="flex flex-col gap-4 lg:flex-row lg:items-center">
       <div className="flex min-w-0 flex-1 items-start gap-4">
-        {logoOf && <OrganizationLogo of={logoOf} className="size-12 rounded-xl" />}
+        {logoOf && <OrganizationLogo of={logoOf} className="size-14 rounded-xl" />}
         <div className="min-w-0">
-          <h1 className="text-[1.375rem] leading-8 font-semibold tracking-[-0.018em] text-balance">{title}</h1>
-          {description && <div className="mt-1 text-sm text-pretty text-muted-foreground">{description}</div>}
+          <h1 className="text-[1.75rem] leading-[1.15] font-normal tracking-[-0.03em] md:text-[1.875rem] text-pretty">
+            {title}
+          </h1>
+          {description && <div className="mt-2 text-[0.9375rem] text-pretty text-muted-foreground">{description}</div>}
         </div>
       </div>
       {actions && <div className="no-print flex flex-wrap items-center gap-2">{actions}</div>}
@@ -38,10 +40,10 @@ type SectionProps = {
 export function Section({ title, description, actions, className, children }: SectionProps) {
   return (
     <section className={className}>
-      <div className="mb-3 flex items-end gap-4">
+      <div className="mb-4 flex items-end gap-4">
         <div className="flex-1">
-          <h2 className="text-[0.9375rem] font-semibold tracking-[-0.01em]">{title}</h2>
-          {description && <p className="mt-0.5 text-sm text-muted-foreground">{description}</p>}
+          <h2 className="text-xl leading-snug font-normal tracking-[-0.025em]">{title}</h2>
+          {description && <p className="mt-1 text-sm text-muted-foreground">{description}</p>}
         </div>
         {actions}
       </div>
@@ -63,9 +65,9 @@ export const FactRow = ({ children, className }: { children: ReactNode; classNam
 );
 
 export const Fact = ({ name, children, hint }: { name: string; children: ReactNode; hint?: ReactNode }) => (
-  <div className="flex flex-col gap-1 bg-background px-4 py-3.5 max-sm:last:odd:col-span-2">
+  <div className="flex flex-col gap-1 bg-card px-4 py-4 md:px-5 max-sm:last:odd:col-span-2">
     <dt className="text-[0.8125rem] text-muted-foreground">{name}</dt>
-    <dd className="text-[0.9375rem] font-medium tabular-nums">{children}</dd>
+    <dd className="text-lg leading-snug font-normal tracking-[-0.02em] tabular-nums">{children}</dd>
     {hint && <dd className="text-xs text-muted-foreground">{hint}</dd>}
   </div>
 );

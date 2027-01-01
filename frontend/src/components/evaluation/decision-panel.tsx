@@ -37,13 +37,13 @@ export function DecisionPanel({ run, setRun }: Props) {
 
   if (run.status !== "waiting") return <SavedDecision run={run} agreeText={agreeText} />;
   return (
-    <section data-testid="decision" className="no-print rounded-xl border p-5 @2xl:sticky @2xl:top-20">
-      <h2 className="font-semibold tracking-[-0.01em]">{t("You decide")}</h2>
+    <section data-testid="decision" className="no-print rounded-2xl border bg-card p-5 @2xl:sticky @2xl:top-20">
+      <h2 className="text-xl font-normal tracking-[-0.025em]">{t("You decide")}</h2>
       <p className="mt-1 text-sm text-muted-foreground">{t("The agent only gives advice. It never sends anything.")}</p>
-      <div className="mt-4 grid gap-2">
+      <div className="mt-5 grid grid-cols-1 gap-2">
         <Button
           size="lg"
-          className="h-auto min-h-9 py-2 whitespace-normal"
+          className="h-auto min-h-11 py-2.5 leading-snug whitespace-normal"
           disabled={busy}
           onClick={() => send("approve")}
         >
@@ -53,7 +53,7 @@ export function DecisionPanel({ run, setRun }: Props) {
         <Button size="lg" variant="outline" disabled={busy} onClick={() => setDialog("reject")}>
           {t("Disagree")}
         </Button>
-        <Button size="lg" variant="ghost" disabled={busy} onClick={() => setDialog("look_again")}>
+        <Button size="lg" variant="ghost" className="px-2" disabled={busy} onClick={() => setDialog("look_again")}>
           {t("Ask the agent to look again")}
         </Button>
       </div>
@@ -81,9 +81,11 @@ function SavedDecision({ run, agreeText }: { run: Run; agreeText: string }) {
   const lastDecision = run.decisions.at(-1);
   if (!lastDecision || lastDecision.action === "look_again") return null;
   return (
-    <section data-testid="decision" className="rounded-xl border p-5 @2xl:sticky @2xl:top-20" role="status">
+    <section data-testid="decision" className="rounded-2xl border bg-card p-5 @2xl:sticky @2xl:top-20" role="status">
       <p className="text-sm text-muted-foreground">{t("Your decision")}</p>
-      <h2 className="mt-1 font-semibold">{lastDecision.action === "approve" ? agreeText : t("You disagreed")}</h2>
+      <h2 className="mt-1 text-xl leading-snug font-normal tracking-[-0.025em]">
+        {lastDecision.action === "approve" ? agreeText : t("You disagreed")}
+      </h2>
       {lastDecision.note && (
         <p className="mt-2 text-sm">
           <bdi>{lastDecision.note}</bdi>

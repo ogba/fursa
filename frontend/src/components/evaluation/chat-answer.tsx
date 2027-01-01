@@ -51,7 +51,7 @@ const PARTS: Components = {
   blockquote: ({ children }) => (
     <blockquote
       dir="auto"
-      className="grid gap-2 rounded-e-lg border-s-2 border-brand bg-brand/6 px-3.5 py-2.5 text-muted-foreground"
+      className="grid gap-2 rounded-e-lg border-s-2 border-brand bg-muted px-3.5 py-2.5 text-muted-foreground"
     >
       {children}
     </blockquote>
@@ -90,7 +90,7 @@ const PARTS: Components = {
 };
 
 const Heading = ({ children }: { children: ReactNode }) => (
-  <h4 dir="auto" className="mt-1 font-semibold tracking-[-0.01em] first:mt-0">
+  <h4 dir="auto" className="mt-1 font-medium tracking-[-0.01em] first:mt-0">
     {children}
   </h4>
 );
@@ -98,7 +98,7 @@ const Heading = ({ children }: { children: ReactNode }) => (
 /** A text that you can use as it is, such as an email to the agency. */
 function ReadyText({ children }: { children: string }) {
   return (
-    <figure className="overflow-hidden rounded-xl border shadow-xs">
+    <figure className="overflow-hidden rounded-xl border ">
       <figcaption className="flex items-center justify-between border-b bg-muted/70 py-1 ps-3.5 pe-1.5 text-xs text-muted-foreground">
         {t("Text to copy")}
         <CopyButton text={children} />

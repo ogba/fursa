@@ -42,7 +42,7 @@ export default function CompanyPage() {
         description={t("A made-up company. The agent compares each tender with this information.")}
       />
       <Tabs defaultValue="people" className="min-w-0 gap-6">
-        <TabsList variant="line" className="w-full justify-start gap-5 px-0 overflow-x-auto border-b">
+        <TabsList variant="line" className="w-full justify-start gap-6 px-0 overflow-x-auto border-b">
           <TabsTrigger value="people" className="flex-none px-0">
             {t("People")}
           </TabsTrigger>
@@ -153,10 +153,10 @@ function SimpleTable({ heads, rows, hiddenOnPhones = [] }: SimpleTableProps) {
   const cellClass = (column: number) =>
     cn("first:ps-4 last:pe-4", hiddenOnPhones.includes(column) && "hidden md:table-cell");
   return (
-    <div className="overflow-hidden rounded-xl border">
+    <div className="overflow-hidden rounded-xl border bg-card">
       <Table>
         <TableHeader>
-          <TableRow className="bg-muted/40 hover:bg-muted/40">
+          <TableRow className="hover:bg-transparent">
             {heads.map((head, column) => (
               <TableHead key={head} className={cellClass(column)}>
                 {head}
@@ -200,10 +200,7 @@ function RoleCounts({ employees }: { employees: { role: string; available: boole
               {people.map((_, i) => (
                 <span
                   key={i}
-                  className={cn(
-                    "h-1.5 flex-1 rounded-full transition-colors",
-                    i < freeCount ? "bg-brand" : "bg-border",
-                  )}
+                  className={cn("h-2 flex-1 rounded-[2px] transition-colors", i < freeCount ? "bg-brand" : "bg-border")}
                 />
               ))}
             </span>
@@ -252,7 +249,7 @@ function MoneyRules({ rules, onSaved }: { rules: Record<string, number>; onSaved
   }
   return (
     <form className="max-w-2xl" onSubmit={save} onChange={() => setIsChanged(true)}>
-      <FieldGroup className="gap-0 divide-y rounded-xl border">
+      <FieldGroup className="gap-0 divide-y rounded-xl border bg-card">
         {fields.map(({ key, name, hint, max }) => (
           <Field key={key} orientation="horizontal" className="px-4 py-3.5">
             <FieldContent>

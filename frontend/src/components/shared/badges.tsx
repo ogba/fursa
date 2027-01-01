@@ -20,12 +20,12 @@ import type { Decision, RunStatus } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import * as words from "@/lib/words";
 
-export const DECISION_LOOKS: Record<Decision, { Icon: LucideIcon; color: string }> = {
-  bid: { Icon: CircleCheck, color: "text-success" },
-  bid_with_partner: { Icon: Handshake, color: "text-success" },
-  raise_price: { Icon: TrendingUp, color: "text-warning" },
-  no_bid: { Icon: Ban, color: "text-danger" },
-  ask_first: { Icon: MessageCircleQuestion, color: "text-info" },
+export const DECISION_LOOKS: Record<Decision, { Icon: LucideIcon; color: string; block: string }> = {
+  bid: { Icon: CircleCheck, color: "text-success", block: "bg-go" },
+  bid_with_partner: { Icon: Handshake, color: "text-success", block: "bg-go" },
+  raise_price: { Icon: TrendingUp, color: "text-warning", block: "bg-wait" },
+  no_bid: { Icon: Ban, color: "text-danger", block: "bg-stop" },
+  ask_first: { Icon: MessageCircleQuestion, color: "text-info", block: "bg-ask" },
 };
 
 export function DecisionLabel({ decision, className }: { decision: Decision; className?: string }) {

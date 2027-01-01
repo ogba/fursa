@@ -13,7 +13,7 @@ export function OrganizationLogo({ of, className }: { of: { logo?: string; agenc
       aria-hidden
       className={cn(
         "inline-flex size-9 shrink-0 items-center justify-center overflow-hidden rounded-lg border",
-        of.logo ? "bg-white p-1 dark:border-white/20" : "bg-muted text-xs font-semibold text-muted-foreground",
+        of.logo ? "bg-white p-1 dark:border-white/20" : "bg-muted text-xs font-medium text-muted-foreground",
         className,
       )}
     >

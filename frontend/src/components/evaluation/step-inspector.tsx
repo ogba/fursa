@@ -22,7 +22,7 @@ export function StepInspector({ step, runId, isNarrow }: StepInspectorProps) {
     <article data-testid="inspector" className={cn("@container grid content-start gap-4", isNarrow ? "p-3.5" : "p-5")}>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className={cn("font-semibold tracking-[-0.01em]", isNarrow && "sr-only")}>
+          <h2 className={cn("text-xl font-normal tracking-[-0.025em]", isNarrow && "sr-only")}>
             {step.title}
             {step.requirement && (
               <span className="ms-2 font-mono text-[0.8125rem] font-normal text-muted-foreground">
@@ -97,7 +97,7 @@ export function StepInspector({ step, runId, isNarrow }: StepInspectorProps) {
 const Block = ({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) => (
   <section className="border-t pt-4">
     <div className="mb-2 flex min-h-6 items-center justify-between">
-      <h3 className="text-xs font-medium text-muted-foreground">{title}</h3>
+      <h3 className="text-[0.8125rem] font-normal text-muted-foreground">{title}</h3>
       {actions}
     </div>
     {children}

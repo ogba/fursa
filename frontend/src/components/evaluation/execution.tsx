@@ -70,12 +70,12 @@ export default function Execution({ run, events }: { run: Run; events: Step[] })
   return (
     <div
       data-testid="execution"
-      className="flex flex-col overflow-hidden rounded-xl border lg:h-[calc(100svh-15rem)] lg:min-h-[40rem]"
+      className="@container flex flex-col overflow-hidden rounded-2xl border bg-card lg:h-[calc(100svh-15rem)] lg:min-h-[42rem]"
     >
-      <div className="h-[27rem] shrink-0 border-b lg:h-[17.5rem]">
+      <div className="dark h-[29rem] shrink-0 bg-background text-foreground lg:h-[clamp(16.5rem,27cqw,21rem)]">
         <AgentGraph steps={stepsUntilNow} current={current} isNarrow={isNarrow} openPlace={openPlace} />
       </div>
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-y px-3 py-2">
         <div className="flex items-center gap-0.5">
           <ReplayButton name={t("First step")} Icon={ChevronFirst} onClick={() => goTo(0)} disabled={index === 0} />
           <ReplayButton
@@ -171,9 +171,10 @@ function StepList({ steps, index, isReplaying, open }: StepListProps) {
             onClick={() => open(i)}
             aria-current={i === index ? "step" : undefined}
             className={cn(
-              "flex w-full items-start gap-2.5 rounded-lg px-2.5 py-1.5 text-start transition-[background-color,opacity] outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring",
+              "flex w-full items-start gap-2.5 rounded-sm px-2.5 py-1.5 text-start transition-[background-color,opacity] outline-none hover:bg-muted/70 focus-visible:ring-2 focus-visible:ring-ring",
               step.tool && "ps-8",
-              i === index && "bg-accent hover:bg-accent",
+              i === index &&
+                "bg-accent shadow-[inset_2px_0_0_var(--brand)] hover:bg-accent rtl:shadow-[inset_-2px_0_0_var(--brand)]",
               isReplaying && i > index && "opacity-40",
             )}
           >

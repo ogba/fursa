@@ -4,16 +4,13 @@
  *  On a wide screen the chat is a panel beside the page, so you can read the result and ask at the same time.
  *  On a smaller screen it opens on top of the page, and on a phone it fills the screen. */
 import {
+  ArrowRight,
   ArrowUp,
-  Calculator,
   ChevronDown,
   CircleAlert,
   CircleCheck,
   ExternalLink,
-  Lightbulb,
-  Mail,
-  ShieldAlert,
-  Sparkles,
+  MessageSquare,
   X,
 } from "lucide-react";
 import { motion } from "motion/react";
@@ -21,6 +18,7 @@ import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent, type R
 import { createPortal } from "react-dom";
 import { ChatAnswer, CopyButton } from "@/components/evaluation/chat-answer";
 import { StepInspector } from "@/components/evaluation/step-inspector";
+import { AppMark } from "@/components/shared/app-mark";
 import { ErrorMessage } from "@/components/shared/feedback";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
@@ -71,7 +69,7 @@ export function Chat({ run, tender, settings }: ChatProps) {
             initial={{ opacity: 0, x: getLang() === "ar" ? -24 : 24 }}
             animate={{ opacity: 1, x: 0 }}
             transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-            className="no-print fixed inset-y-3 end-3 z-30 flex w-(--chat-width) flex-col overflow-hidden rounded-2xl border bg-card shadow-[0_1px_2px_rgb(0_0_0/0.04),0_12px_32px_-12px_rgb(0_0_0/0.14)]"
+            className="no-print fixed inset-y-3 end-3 z-30 flex w-(--chat-width) flex-col overflow-hidden rounded-2xl border bg-card"
           >
             {content}
           </motion.aside>,
@@ -117,13 +115,14 @@ const Launcher = ({ isWorking, open }: { isWorking: boolean; open: () => void })
       initial={{ opacity: 0, y: 12 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.2, ease: "easeOut" }}
-      className="no-print fixed end-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 sm:end-6 sm:bottom-6"
+      className="dark no-print fixed end-4 bottom-[max(1rem,env(safe-area-inset-bottom))] z-30 sm:end-6 sm:bottom-6"
     >
       <Button
-        className="h-12 gap-2.5 rounded-full px-5 text-[0.9375rem] shadow-[0_8px_24px_-6px_rgb(0_0_0/0.35)]"
+        variant="outline"
+        className="h-12 gap-2.5 rounded-lg px-5 text-[0.9375rem] text-foreground shadow-lg"
         onClick={open}
       >
-        {isWorking ? <Spinner /> : <Sparkles aria-hidden />}
+        {isWorking ? <Spinner /> : <MessageSquare className="text-go" aria-hidden />}
         {t("Ask the agent")}
       </Button>
     </motion.div>,
@@ -163,9 +162,9 @@ function ChatContent({ run, tender, settings, chat, draft, setDraft, wantsFocus,
   return (
     <>
       <header className="flex items-center gap-3 border-b px-4 py-3">
-        <AgentMark className="size-9 rounded-xl" />
+        <AppMark className="size-9" />
         <div className="min-w-0 flex-1">
-          <h2 className="text-sm leading-5 font-semibold tracking-[-0.01em]">{t("Ask the agent")}</h2>
+          <h2 className="text-base leading-5 font-medium tracking-[-0.015em]">{t("Ask the agent")}</h2>
           <p className="truncate text-xs text-muted-foreground" role="status">
             {isWorking ? t("Working on your question…") : both(tender, "title")}
           </p>
@@ -197,19 +196,13 @@ function ChatContent({ run, tender, settings, chat, draft, setDraft, wantsFocus,
           </div>
         )}
         <Composer {...{ input, draft, setDraft, send, canAsk }} isBlocked={Boolean(blockedBecause)} />
-        <p className="mt-2 px-1 text-center text-[0.6875rem] leading-4 text-balance text-muted-foreground">
+        <p className="mt-2 px-1 text-center text-xs leading-4 text-balance text-muted-foreground">
           {blockedBecause || t("The recommendation stays the same. Check important answers.")}
         </p>
       </footer>
     </>
   );
 }
-
-const AgentMark = ({ className }: { className?: string }) => (
-  <span className={cn("grid shrink-0 place-items-center bg-brand/12 text-brand", className)}>
-    <Sparkles className="size-[45%]" aria-hidden />
-  </span>
-);
 
 /** Keep the newest message in sight. If you scrolled up to read, a new step does not pull you down. */
 function useStayAtEnd(newest: string) {
@@ -236,28 +229,32 @@ function useStayAtEnd(newest: string) {
 /** What you see before the first question. */
 function Welcome({ isBlocked, send }: { isBlocked: boolean; send: (question: string) => void }) {
   const suggestions = [
-    { Icon: Lightbulb, text: t("Explain the advice in simple words") },
-    { Icon: Calculator, text: t("What if the price is 10% higher?") },
-    { Icon: ShieldAlert, text: t("What is the biggest risk?") },
-    { Icon: Mail, text: t("Write an email with our questions to the agency") },
+    t("Explain the advice in simple words"),
+    t("What if the price is 10% higher?"),
+    t("What is the biggest risk?"),
+    t("Write an email with our questions to the agency"),
   ];
   return (
-    <div className="flex min-h-full flex-col justify-center">
-      <AgentMark className="size-12 rounded-2xl" />
-      <h3 className="mt-4 text-lg font-semibold tracking-[-0.02em]">{t("What do you want to know?")}</h3>
-      <p className="mt-1 text-sm text-pretty text-muted-foreground">
+    <div className="flex min-h-full flex-col justify-end">
+      <h3 className="text-[1.75rem] leading-tight font-light tracking-[-0.04em] text-balance">
+        {t("What do you want to know?")}
+      </h3>
+      <p className="mt-2 text-sm text-pretty text-muted-foreground">
         {t("The agent knows this tender and its analysis. It uses only the tools that your question needs.")}
       </p>
       {!isBlocked && (
-        <ul className="mt-5 grid gap-2">
-          {suggestions.map(({ Icon, text }) => (
+        <ul className="mt-6 divide-y border-y">
+          {suggestions.map((text) => (
             <li key={text}>
               <button
                 onClick={() => send(text)}
-                className="flex w-full items-center gap-3 rounded-xl border px-3.5 py-3 text-start text-sm transition-colors outline-none hover:border-brand/40 hover:bg-brand/5 focus-visible:ring-2 focus-visible:ring-ring"
+                className="group flex w-full items-center justify-between gap-3 py-3.5 text-start text-[0.9375rem] leading-snug outline-none hover:text-brand focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <Icon className="size-4 shrink-0 text-brand" aria-hidden />
                 {text}
+                <ArrowRight
+                  className="size-4 shrink-0 text-muted-foreground group-hover:text-brand rtl:rotate-180"
+                  aria-hidden
+                />
               </button>
             </li>
           ))}
@@ -290,7 +287,7 @@ function Composer({ input, draft, setDraft, send, canAsk, isBlocked }: ComposerP
   return (
     <form
       onSubmit={submit}
-      className="flex items-end gap-2 rounded-2xl border border-input bg-background p-1.5 ps-3.5 shadow-xs transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/25"
+      className="flex items-end gap-2 rounded-xl border border-input bg-background p-1.5 ps-3.5 transition-[border-color,box-shadow] focus-within:border-ring focus-within:ring-3 focus-within:ring-ring/25"
     >
       <textarea
         ref={input}
@@ -309,7 +306,7 @@ function Composer({ input, draft, setDraft, send, canAsk, isBlocked }: ComposerP
       <Button
         type="submit"
         size="icon-lg"
-        className="rounded-xl"
+        className="size-9"
         aria-label={t("Send")}
         disabled={!canAsk || !draft.trim()}
       >
@@ -330,13 +327,13 @@ function Exchange({ question, runId, retry }: ExchangeProps) {
   const isThinking = isWorking && !toolSteps.some((step) => step.state === "working");
   return (
     <article className="grid grid-cols-1 gap-4">
-      <div className="ms-auto max-w-[88%] rounded-2xl rounded-ee-md bg-primary px-3.5 py-2.5 text-sm leading-relaxed text-primary-foreground shadow-xs dark:bg-accent dark:text-accent-foreground">
+      <div className="ms-auto max-w-[88%] rounded-xl rounded-ee-sm bg-foreground px-3.5 py-2.5 text-sm leading-relaxed text-background dark:bg-accent dark:text-accent-foreground">
         <p dir="auto" className="break-words whitespace-pre-wrap">
           {question.question}
         </p>
       </div>
       <div className="grid grid-cols-[1.75rem_minmax(0,1fr)] gap-x-3">
-        <AgentMark className="size-7 rounded-lg" />
+        <AppMark className="size-7" />
         <div className="grid min-w-0 grid-cols-1 content-start gap-3">
           {toolSteps.length > 0 ? (
             <ToolSteps steps={toolSteps} isWorking={isWorking} isThinking={isThinking} runId={runId} />

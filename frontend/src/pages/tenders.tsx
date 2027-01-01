@@ -1,12 +1,12 @@
 /** Page 1: every tender in one table. Choose one, or add your own file. */
 import { ChevronRight, Plus, Search } from "lucide-react";
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { AddTenderDialog } from "@/components/document/add-tender-dialog";
 import { DecisionLabel, StatusBadge } from "@/components/shared/badges";
 import { DaysLeft } from "@/components/shared/deadline";
 import { ErrorMessage, LoadingPage } from "@/components/shared/feedback";
 import { OrganizationLogo } from "@/components/shared/organization-logo";
-import { Fact, FactRow, PageHeader } from "@/components/shared/page";
+import { PageHeader } from "@/components/shared/page";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
@@ -14,6 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useData, type Settings, type Tender } from "@/lib/api";
 import { both, day, daysUntil, sar, t } from "@/lib/i18n";
+import { cn } from "@/lib/utils";
 
 type Filter = "all" | "real" | "practice" | "own";
 
@@ -103,21 +104,38 @@ function Overview({ tenders }: { tenders: Tender[] }) {
     .filter((tender) => tender.closing)
     .sort((a, b) => a.closing!.localeCompare(b.closing!))[0];
   return (
-    <FactRow>
-      <Fact name={t("Open tenders")}>{openTenders.length}</Fact>
-      <Fact name={t("Total value")}>{sar(totalValue)}</Fact>
-      <Fact name={t("Waiting for your decision")}>{waiting}</Fact>
-      {nextToClose && <Fact name={t("Next to close")}>{day(nextToClose.closing!)}</Fact>}
-    </FactRow>
+    <dl className="grid grid-cols-2 gap-2.5 md:gap-3 xl:grid-cols-4">
+      <BigNumber name={t("Waiting for your decision")} isImportant={waiting > 0}>
+        {waiting}
+      </BigNumber>
+      <BigNumber name={t("Open tenders")}>{openTenders.length}</BigNumber>
+      <BigNumber name={t("Total value")}>{sar(totalValue)}</BigNumber>
+      {nextToClose && <BigNumber name={t("Next to close")}>{day(nextToClose.closing!)}</BigNumber>}
+    </dl>
   );
 }
 
+/** The important one is a green block, because it needs something from you. */
+const BigNumber = ({ name, isImportant, children }: { name: string; isImportant?: boolean; children: ReactNode }) => (
+  <div
+    className={cn(
+      "flex min-h-28 flex-col justify-between gap-4 rounded-xl p-4 md:min-h-32 md:p-5",
+      isImportant ? "bg-go text-ink" : "border bg-card",
+    )}
+  >
+    <dt className={cn("text-sm", !isImportant && "text-muted-foreground")}>{name}</dt>
+    <dd className="text-xl leading-none font-light tracking-[-0.03em] whitespace-nowrap tabular-nums sm:text-3xl">
+      {children}
+    </dd>
+  </div>
+);
+
 function TendersTable({ tenders }: { tenders: Tender[] }) {
   return (
-    <div className="overflow-hidden rounded-xl border">
+    <div className="overflow-hidden rounded-xl border bg-card">
       <Table>
         <TableHeader>
-          <TableRow className="bg-muted/40 hover:bg-muted/40">
+          <TableRow className="hover:bg-transparent">
             <TableHead className="ps-4">{t("Tender")}</TableHead>
             <TableHead className="hidden text-end md:table-cell">{t("Value")}</TableHead>
             <TableHead className="hidden ps-8 md:table-cell">{t("Closes")}</TableHead>

@@ -48,7 +48,7 @@ export function AddTenderDialog({ isOpen, setIsOpen }: Props) {
           }}
           className={cn(
             "flex cursor-pointer flex-col items-center gap-3 rounded-xl border border-dashed px-6 py-10 text-center transition-colors hover:bg-muted/50 has-focus-visible:border-ring has-focus-visible:ring-3 has-focus-visible:ring-ring/40",
-            isDragging && "border-brand bg-brand/5",
+            isDragging && "border-brand bg-muted",
           )}
         >
           {busy ? (
