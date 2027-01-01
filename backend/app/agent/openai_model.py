@@ -56,7 +56,6 @@ def _ask_openai(request: dict, trace_title: str) -> dict:
         response = raw_response.parse()
         new_conversation_items = []
         for item in response.output:
-            # model_dump() turns an object of the library into a dictionary, so we can save it in the state
             new_conversation_items.append(item.model_dump(mode="json", exclude_none=True))
 
         # Step 2: Show the response in Langfuse

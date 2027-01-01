@@ -12,7 +12,7 @@ from .runs import find_evaluation
 router = APIRouter()
 
 
-# The JSON that the screen sends. (This is a # comment: FastAPI would publish a text in quotes)
+# The JSON that the screen sends
 class QuestionRequest(BaseModel):
     question: str = Field(max_length=2000)
 

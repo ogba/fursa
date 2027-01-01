@@ -12,8 +12,7 @@ One evaluation is one trace. A trace has steps, and a step can have smaller step
       15 · Final recommendation · BID WITH PARTNER
     16 · Human decision · approved
 
-The words of Langfuse: a "trace" is one whole evaluation, and an "observation" is one step in it.
-A @contextmanager is a function for "with": the part before yield runs first, the part after it at the end.
+In Langfuse, a "trace" is one whole evaluation, and an "observation" is one step in it.
 
 We record only what really happened. What must stay out is in privacy.py.
 Without Langfuse keys in .env, nothing is recorded and the app works the same.

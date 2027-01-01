@@ -162,7 +162,7 @@ def _check_decision(requirements: list[dict], tool_evidence: dict, answer: Final
 def _has_requirement_status(answer: FinalAnswer, *statuses: str) -> bool:
     """Does any requirement have one of these statuses?
 
-    The * means: any number of values. Example: _has_requirement_status(answer, "not_met", "unclear")
+    Example: _has_requirement_status(answer, "not_met", "unclear")
     """
     for requirement in answer.requirements:
         if requirement.status in statuses:

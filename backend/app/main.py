@@ -1,4 +1,4 @@
-"""The web server. Start reading here.
+"""The web server.
 
 It does three things:
 

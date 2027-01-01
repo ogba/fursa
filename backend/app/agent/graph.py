@@ -261,7 +261,7 @@ def _create_final_recommendation(answer: FinalAnswer, requirements: list[dict], 
     if tool_evidence["delivery_options_compared"]:
         delivery_options = list(calculations.values())
 
-    # Step 3: Put everything together. "a | b" joins two dictionaries, and b wins if both have a field
+    # Step 3: Put everything together
     return answer.model_dump() | {
         "needs": requirements,
         "cost": calculations.get(answer.cost_id),

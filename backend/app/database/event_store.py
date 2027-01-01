@@ -48,7 +48,6 @@ def next_step_number(evaluation_id: str) -> str:
     counts. We count the saved events, so the numbers go on after a stop.
     So save the event of a step before you ask for its number.
     """
-    # This builds a question for the database: | means "or". astext reads a value out of the JSON column
     event_kind = EvaluationEvent.data["kind"].astext
     step_name = EvaluationEvent.data["node"].astext
     is_a_numbered_step = event_kind.in_(["tool_call", "accepted", "decision"]) | step_name.in_(["think", "check"])
@@ -56,4 +55,4 @@ def next_step_number(evaluation_id: str) -> str:
         finished_step_count = session.scalar(
             select(func.count()).where(EvaluationEvent.evaluation_id == evaluation_id, is_a_numbered_step)
         )
-    return f"{finished_step_count + 1:02}"  # :02 writes two digits, 7 -> "07"
+    return f"{finished_step_count + 1:02}"

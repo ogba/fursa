@@ -15,7 +15,7 @@ from ..database import company_store
 router = APIRouter()
 
 
-# The JSON that the screen sends. (These are # comments: FastAPI would publish a text in quotes)
+# The JSON that the screen sends
 class AvailabilityRequest(BaseModel):
     available: bool
 

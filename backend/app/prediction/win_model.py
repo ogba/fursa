@@ -34,7 +34,7 @@ class TrainedWinModel(NamedTuple):
     number_of_bids: int
 
 
-@cache  # train once, in under a second, and then keep the model in memory. That is why the cache is here
+@cache  # train once, in under a second, and then keep the model in memory
 def get_trained_model() -> TrainedWinModel:
     """Learn from the past bids. setup.py calls this at the start, so the first prediction is fast."""
     # Step 1: Read the past bids

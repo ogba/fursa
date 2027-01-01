@@ -96,7 +96,7 @@ def update_money_rules(new_money_rules: dict) -> dict:
         raise ValueError("The margin we aim for can't be below the lowest margin we accept.")
     with open_session() as session:
         company_record = session.get(Record, COMPANY_ID, with_for_update=True)
-        # "a | b" joins two dictionaries, and b wins. So the other values in "finance" stay
+        # The other values in "finance" stay
         finance = company_record.data["finance"] | new_money_rules
         company_record.data = company_record.data | {"finance": finance}
         return company_record.data

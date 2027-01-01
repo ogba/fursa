@@ -68,7 +68,7 @@ def _convert_to_strict_schema(schema, shared_type_schemas: dict):
     - no default values, and no titles (they only cost tokens)
     - a link to a shared type ("$ref") is replaced by the type itself
 
-    A schema has smaller schemas inside. So this function calls itself for each part.
+    It works through the smaller schemas inside too.
     """
     # A list, a text or a number: only a list can have more schemas inside
     if isinstance(schema, list):

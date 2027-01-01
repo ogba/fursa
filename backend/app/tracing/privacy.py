@@ -61,8 +61,6 @@ def clean_for_langfuse(*, data, **_):
 def remove_secrets(data):
     """Go through dictionaries and lists, and remove the secrets from every text.
 
-    A dictionary can have more dictionaries inside. So this function calls itself for each part.
-
     >>> remove_secrets({"note": "write to omar@agency.gov.sa"})
     {'note': 'write to [email removed]'}
     """

@@ -2,8 +2,6 @@
 
 The MCP library turns these types into a JSON schema, and the schema goes to the AI model.
 So the AI model reads every description here. Changing one changes how the agent behaves.
-
-Annotated[str, Field(...)] means: a text, with a description for the model.
 """
 
 from typing import Annotated

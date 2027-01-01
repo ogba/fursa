@@ -5,7 +5,6 @@ became clearer, so an evaluation that was saved before needs the same new names.
 look empty, and nobody could decide on it or continue it.
 
 This runs when the app starts (get_agent in graph.py). If everything is up to date, it changes nothing.
-To understand the agent, you can skip this file.
 
 LangGraph keeps an evaluation in three tables:
 

@@ -21,7 +21,7 @@ router = APIRouter()
 SECONDS_BETWEEN_UPDATES = 0.25
 
 
-# The JSON that the screen sends. (These are # comments: FastAPI would publish a text in quotes)
+# The JSON that the screen sends
 class NewEvaluationRequest(BaseModel):
     tender_id: str
     mode: Literal["live", "offline"]  # live = AI model, offline = built-in rules

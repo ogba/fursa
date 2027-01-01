@@ -1,7 +1,6 @@
 """One function for each step that we show in Langfuse.
 
 The agent calls these functions in one line, so its own code stays about the agent.
-If you want to understand the agent, you can skip this file.
 
     record_...   the step is already finished: record it
     open_...     the step is starting: use it with "with", so Langfuse also measures the time

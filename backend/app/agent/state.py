@@ -14,7 +14,7 @@ from .tool_evidence import create_empty_evidence
 
 
 class AgentState(TypedDict):
-    """The memory of one evaluation. A TypedDict is a normal dictionary with a fixed list of fields."""
+    """The memory of one evaluation."""
 
     evaluation_id: str
     execution_mode: str  # "live" (AI model) or "offline" (built-in rules)
