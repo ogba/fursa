@@ -9,7 +9,10 @@
 
 <p align="center">An AI agent that helps a company decide which tenders to bid for.</p>
 
-![The recommendation for a tender, with the chat beside it](docs/images/screenshot.png)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/walkthrough-dark.png">
+  <img src="docs/images/walkthrough-light.png" alt="The walkthrough of a tender, with the advice and the answers behind it">
+</picture>
 
 ## What it does
 
@@ -23,6 +26,15 @@ Before a company bids for a tender, it has to know if it can win the work and ea
 A person makes the final decision. You can follow every step of the agent, and chat with it about the result. The screens are in English and Arabic.
 
 > The company, its rules and its past bids are invented for this demo.
+
+## Screens
+
+| | |
+|---|---|
+| ![The list of tenders](docs/images/tenders.png) | ![The advice, with the chat beside it](docs/images/recommendation.png) |
+| **Tenders.** Every tender, its last advice, and what waits for you. | **Recommendation.** The advice, the numbers behind it, and a chat about the tender. |
+| ![The profit in the walkthrough](docs/images/profit.png) | ![The steps of the agent](docs/images/execution.png) |
+| **Walkthrough.** One question on each slide, from the tender to the advice. | **Execution.** Each step of the agent, with a replay. |
 
 ## Run it
 
