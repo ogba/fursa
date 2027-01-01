@@ -84,7 +84,9 @@ export function AppSidebar({ page, settings, side }: Props) {
           </a>
         )}
         <p className="border-t border-sidebar-border px-1 pt-3 text-xs leading-relaxed text-sidebar-foreground group-data-[collapsible=icon]:hidden">
-          {t("Real tenders are public documents. Our company and the rules are invented for this demo.")}
+          {t(
+            "The example tenders, our company and its rules are made for this demo. The organisations did not write them.",
+          )}
         </p>
         <DataRobotLogo />
       </SidebarFooter>

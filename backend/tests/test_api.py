@@ -9,6 +9,8 @@ from pydantic import SecretStr
 from app import main, setup
 from app.agent import card_reader
 from app.config import settings
+from app.database import evaluation_store, tender_store
+from app.database.tables import Record, open_session
 from app.mcp import tools
 from app.mcp.tool_inputs import RoleMonths
 
@@ -35,6 +37,16 @@ def test_history_knows_the_last_result(web, analyse):
     second_evaluation_id = analyse("T-104")
     assert web.get(f"/api/runs/{second_evaluation_id}").json()["previous"]["decision"] == "raise_price"
     assert [evaluation["number"] for evaluation in web.get("/api/runs").json()] == [2, 1]
+
+
+def test_a_changed_practice_tender_is_updated_and_evaluations_stay(analyse):
+    evaluation_id = analyse("T-101")
+    with open_session() as session:
+        record = session.get(Record, "T-101")
+        record.data = record.data | {"agency": "An old name"}
+    setup.main()
+    assert tender_store.get_tender("T-101")["agency"] == "NEOM"
+    assert evaluation_store.get_evaluation(evaluation_id).final_recommendation["decision"] == "bid"
 
 
 def test_your_own_file(web):

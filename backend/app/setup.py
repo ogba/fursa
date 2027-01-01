@@ -40,6 +40,9 @@ def main() -> None:
         database_is_empty = session.get(Record, COMPANY_ID) is None
     if database_is_empty or "--reset" in sys.argv:
         reset()
+    else:
+        with open_session() as session:
+            tender_store.update_practice_tenders(session)
     get_agent()  # also brings evaluations from an older version up to date
     print("  The tenders and the mock company are ready", flush=True)
 

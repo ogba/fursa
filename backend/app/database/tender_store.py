@@ -134,9 +134,22 @@ def load_included_tenders(session: Session) -> None:
         content = (tenders_folder / "real" / f"{tender_card['id']}.pdf").read_bytes()
         _save_tender(session, tender_card | {"value": None, "months": None}, file_name, content)
 
+    update_practice_tenders(session)
+
+
+def update_practice_tenders(session: Session) -> None:
+    """Save the practice tenders that are new, or that changed in the data folder. Evaluations and uploads stay."""
+    tenders_folder = settings().data_dir / "tenders"
     for tender_card in json.loads((tenders_folder / "practice.json").read_text()):
         content = (tenders_folder / "practice" / f"{tender_card['id']}.pdf").read_bytes()
-        _save_tender(session, tender_card | {"practice": True}, f"{tender_card['reference']}.pdf", content)
+        tender_card = tender_card | {"practice": True}
+        saved_tender = session.get(Record, tender_card["id"])
+        saved_file = session.get(StoredFile, tender_card["id"])
+        file_is_saved = saved_file is not None and saved_file.content == content
+        # "data | card" changes nothing when every detail of the card is already saved
+        card_is_saved = saved_tender is not None and saved_tender.data | tender_card == saved_tender.data
+        if not (file_is_saved and card_is_saved):
+            _save_tender(session, tender_card, f"{tender_card['reference']}.pdf", content)
 
 
 def _save_tender(session: Session, tender_card: dict, file_name: str, content: bytes) -> None:

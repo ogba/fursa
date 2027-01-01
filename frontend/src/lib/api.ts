@@ -21,6 +21,10 @@ export type Tender = {
   agency: string;
   agency_ar: string;
   field: string;
+  sector?: string;
+  sector_ar?: string;
+  short?: string;
+  short_ar?: string;
   value: number | null;
   months: number | null;
   closing: string | null;

@@ -5,9 +5,9 @@ import type { Decision } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import * as words from "@/lib/words";
 
-type Props = { label: string; result: any; className?: string; children?: ReactNode };
+type Props = { label: string; result: any; isSmall?: boolean; className?: string; children?: ReactNode };
 
-export function AdviceBlock({ label, result, className, children }: Props) {
+export function AdviceBlock({ label, result, isSmall, className, children }: Props) {
   const { Icon, block } = DECISION_LOOKS[result.decision as Decision];
   return (
     <div className={cn("@container flex flex-col rounded-2xl p-6 text-ink @2xl:p-8", block, className)}>
@@ -18,7 +18,10 @@ export function AdviceBlock({ label, result, className, children }: Props) {
       <div className="mt-auto pt-10">
         <h2
           data-testid="advice"
-          className="text-[clamp(2.75rem,19cqi,5rem)] leading-[1.02] font-light tracking-[-0.01em] text-balance"
+          className={cn(
+            "leading-[1.02] font-light tracking-[-0.01em] text-balance",
+            isSmall ? "text-[clamp(2.25rem,13cqi,3.5rem)]" : "text-[clamp(2.75rem,19cqi,5rem)]",
+          )}
         >
           {words.decision(result.decision)}
         </h2>

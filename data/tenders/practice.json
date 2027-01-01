@@ -3,13 +3,17 @@
   "id": "T-101",
   "title": "AI assistant for city services",
   "title_ar": "مساعد ذكي لخدمات المدينة",
-  "agency": "Rimal City Council",
-  "agency_ar": "مجلس مدينة رمال",
+  "agency": "NEOM",
+  "agency_ar": "نيوم",
+  "sector": "Smart cities",
+  "sector_ar": "المدن الذكية",
+  "short": "An assistant that answers residents in Arabic and English, day and night.",
+  "short_ar": "مساعد يجيب السكان بالعربية والإنجليزية على مدار الساعة.",
   "field": "AI",
   "value": 3600000,
   "months": 10,
   "closing": "2027-02-14",
-  "reference": "RCC-2026-0418",
+  "reference": "DEMO-NEOM-0418",
   "issued": "2026-12-20",
   "requirements": [
    "The bidder must hold a valid Commercial Registration and Nitaqat Certificate.",
@@ -18,19 +22,23 @@
    "At least 2 completed projects in generative AI."
   ],
   "team": "1 Project Manager, 3 AI Engineers, 2 Data Engineers, 1 Software Engineer",
-  "logo": "/logos/rimal.svg"
+  "logo": "/logos/neom.png"
  },
  {
   "id": "T-102",
   "title": "Move the property service to the cloud",
   "title_ar": "نقل خدمة العقارات إلى السحابة",
-  "agency": "Sahab Property Fund",
-  "agency_ar": "صندوق سحاب العقاري",
+  "agency": "ROSHN Group",
+  "agency_ar": "مجموعة روشن",
+  "sector": "Real estate",
+  "sector_ar": "العقارات",
+  "short": "Move a property platform to the cloud, and run it safely.",
+  "short_ar": "نقل منصة عقارية إلى السحابة وتشغيلها بأمان.",
   "field": "Cloud",
   "value": 4000000,
   "months": 9,
   "closing": "2027-02-21",
-  "reference": "SPF-2026-0092",
+  "reference": "DEMO-ROSHN-0092",
   "issued": "2026-12-22",
   "requirements": [
    "The bidder must hold a valid Commercial Registration and Nitaqat Certificate.",
@@ -40,19 +48,23 @@
    "At least 1 completed project in cloud migration."
   ],
   "team": "1 Project Manager, 2 Cloud Engineers, 2 Software Engineers, 1 Data Engineer",
-  "logo": "/logos/sahab.svg"
+  "logo": "/logos/roshn.svg"
  },
  {
   "id": "T-103",
   "title": "Security operations centre",
   "title_ar": "مركز العمليات الأمنية",
-  "agency": "Afaq Education Agency",
-  "agency_ar": "وكالة آفاق التعليمية",
+  "agency": "Al Rajhi Bank",
+  "agency_ar": "مصرف الراجحي",
+  "sector": "Banking",
+  "sector_ar": "البنوك",
+  "short": "Watch the bank's systems 24 hours a day and respond to attacks.",
+  "short_ar": "مراقبة أنظمة البنك على مدار الساعة والاستجابة للهجمات.",
   "field": "Cybersecurity",
   "value": 5200000,
   "months": 12,
   "closing": "2027-01-31",
-  "reference": "AEA-2026-1107",
+  "reference": "DEMO-ARB-1107",
   "issued": "2026-12-15",
   "requirements": [
    "The bidder must hold a valid Commercial Registration and Nitaqat Certificate.",
@@ -61,19 +73,23 @@
    "At least 1 completed project in cybersecurity."
   ],
   "team": "1 Project Manager, 2 Cybersecurity Analysts, 1 Cloud Engineer",
-  "logo": "/logos/afaq.svg"
+  "logo": "/logos/alrajhi.svg"
  },
  {
   "id": "T-104",
   "title": "Data and dashboards for trade reports",
   "title_ar": "بيانات ولوحات لتقارير التجارة",
-  "agency": "Mada Trade Office",
-  "agency_ar": "مكتب مدى التجاري",
+  "agency": "SABIC",
+  "agency_ar": "سابك",
+  "sector": "Petrochemicals",
+  "sector_ar": "البتروكيماويات",
+  "short": "Run the data platform and build dashboards for managers.",
+  "short_ar": "تشغيل منصة البيانات وبناء لوحات للمديرين.",
   "field": "Data",
   "value": 2400000,
   "months": 12,
   "closing": "2027-02-07",
-  "reference": "MTO-2026-0256",
+  "reference": "DEMO-SABIC-0256",
   "issued": "2026-12-21",
   "requirements": [
    "The bidder must hold a valid Commercial Registration and Nitaqat Certificate.",
@@ -82,38 +98,46 @@
    "At least 2 completed projects in data analytics."
   ],
   "team": "1 Project Manager, 2 Data Engineers, 2 BI Analysts, 1 Data Scientist",
-  "logo": "/logos/mada.svg"
+  "logo": "/logos/sabic.svg"
  },
  {
   "id": "T-105",
   "title": "Smart water solutions",
   "title_ar": "حلول المياه الذكية",
-  "agency": "Waha Water Company",
-  "agency_ar": "شركة واحة للمياه",
+  "agency": "National Water Company",
+  "agency_ar": "شركة المياه الوطنية",
+  "sector": "Water",
+  "sector_ar": "المياه",
+  "short": "A short request for “smart solutions”. Many details are missing.",
+  "short_ar": "طلب قصير عن «حلول ذكية» تنقصه تفاصيل كثيرة.",
   "field": "AI",
   "value": null,
   "months": null,
   "closing": "2027-02-28",
-  "reference": "WWC-2026-31",
+  "reference": "DEMO-NWC-0031",
   "issued": "2026-12-28",
   "requirements": [
    "The bidder must hold a valid Commercial Registration and Nitaqat Certificate.",
    "The solution must be modern and of high quality."
   ],
   "team": null,
-  "logo": "/logos/waha.svg"
+  "logo": "/logos/nwc.svg"
  },
  {
   "id": "T-106",
   "title": "Booking app for clinics",
   "title_ar": "تطبيق حجز للعيادات",
-  "agency": "Noor Health Authority",
-  "agency_ar": "هيئة نور الصحية",
+  "agency": "Dr. Sulaiman Al Habib Medical Group",
+  "agency_ar": "مجموعة الدكتور سليمان الحبيب الطبية",
+  "sector": "Healthcare",
+  "sector_ar": "الرعاية الصحية",
+  "short": "One app to book, change and cancel visits in 80 clinics.",
+  "short_ar": "تطبيق واحد لحجز المواعيد وتعديلها وإلغائها في 80 عيادة.",
   "field": "Software",
   "value": 2800000,
   "months": 10,
   "closing": "2027-03-07",
-  "reference": "NHA-2026-0734",
+  "reference": "DEMO-HMG-0734",
   "issued": "2026-12-27",
   "requirements": [
    "The bidder must hold a valid Commercial Registration and Nitaqat Certificate.",
@@ -121,6 +145,6 @@
    "At least 1 completed project in software development."
   ],
   "team": "1 Project Manager, 2 Software Engineers, 1 UX Designer, 1 Business Analyst",
-  "logo": "/logos/noor.svg"
+  "logo": "/logos/habib.svg"
  }
 ]

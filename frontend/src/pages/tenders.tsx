@@ -1,26 +1,28 @@
-/** Page 1: every tender in one table. Choose one, or add your own file. */
+/** Page 1: the tenders that need you now, and below them every tender in one table. */
 import { ChevronRight, Plus, Search } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { motion } from "motion/react";
+import { useState } from "react";
 import { AddTenderDialog } from "@/components/document/add-tender-dialog";
-import { DecisionLabel, StatusBadge } from "@/components/shared/badges";
+import { DecisionBlock, StatusBadge } from "@/components/shared/badges";
 import { DaysLeft } from "@/components/shared/deadline";
 import { ErrorMessage, LoadingPage } from "@/components/shared/feedback";
 import { OrganizationLogo } from "@/components/shared/organization-logo";
 import { PageHeader } from "@/components/shared/page";
+import { TenderJourney } from "@/components/shared/tender-journey";
+import { TenderStage } from "@/components/shared/tender-stage";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "@/components/ui/empty";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useData, type Settings, type Tender } from "@/lib/api";
-import { both, day, daysUntil, sar, t } from "@/lib/i18n";
-import { cn } from "@/lib/utils";
+import { both, day, sar, t } from "@/lib/i18n";
 
 type Filter = "all" | "real" | "practice" | "own";
 
 const kindOf = (tender: Tender): Filter => (tender.own_file ? "own" : tender.practice ? "practice" : "real");
 
-export default function TendersPage(_: { settings: Settings | null }) {
+export default function TendersPage({ settings }: { settings: Settings | null }) {
   const { data: tenders, error } = useData<Tender[]>("/tenders");
   const [filter, setFilter] = useState<Filter>("all");
   const [searchText, setSearchText] = useState("");
@@ -31,8 +33,8 @@ export default function TendersPage(_: { settings: Settings | null }) {
   const count = (kind: Filter) => tenders.filter((tender) => kind === "all" || kindOf(tender) === kind).length;
   const filters: [Filter, string][] = [
     ["all", t("All")],
-    ["real", t("Real")],
-    ["practice", t("Practice")],
+    ["real", t("Public")],
+    ["practice", t("Examples")],
     ["own", t("Your files")],
   ];
   const visibleTenders = tenders.filter((tender) => {
@@ -44,7 +46,7 @@ export default function TendersPage(_: { settings: Settings | null }) {
   return (
     <div className="grid gap-8">
       <PageHeader
-        title={t("Tenders")}
+        title={t("Which tenders should we bid for?")}
         description={t("Choose a tender. The agent checks it against our company and tells you if we should bid.")}
         actions={
           <Button onClick={() => setIsAdding(true)}>
@@ -52,9 +54,11 @@ export default function TendersPage(_: { settings: Settings | null }) {
           </Button>
         }
       />
-      <Overview tenders={tenders} />
-      <div>
-        <div className="mb-3 flex flex-wrap items-center gap-3">
+      <TenderStage tenders={tenders} settings={settings} />
+      <TenderJourney />
+      <section className="mt-2">
+        <div className="mb-4 flex flex-wrap items-center gap-x-5 gap-y-3">
+          <h2 className="text-2xl font-normal tracking-[-0.03em]">{t("All tenders")}</h2>
           <Tabs value={filter} onValueChange={(value) => setFilter(value as Filter)}>
             <TabsList>
               {filters
@@ -80,7 +84,7 @@ export default function TendersPage(_: { settings: Settings | null }) {
           </InputGroup>
         </div>
         {visibleTenders.length ? (
-          <TendersTable tenders={visibleTenders} />
+          <TendersTable key={filter} tenders={visibleTenders} />
         ) : (
           <Empty className="border">
             <EmptyHeader>
@@ -89,46 +93,11 @@ export default function TendersPage(_: { settings: Settings | null }) {
             </EmptyHeader>
           </Empty>
         )}
-      </div>
+      </section>
       <AddTenderDialog isOpen={isAdding} setIsOpen={setIsAdding} />
     </div>
   );
 }
-
-/** Four numbers about all tenders. */
-function Overview({ tenders }: { tenders: Tender[] }) {
-  const openTenders = tenders.filter((tender) => !tender.closing || daysUntil(tender.closing) >= 0);
-  const totalValue = openTenders.reduce((sum, tender) => sum + (tender.value ?? 0), 0);
-  const waiting = tenders.filter((tender) => tender.runs[0]?.status === "waiting").length;
-  const nextToClose = openTenders
-    .filter((tender) => tender.closing)
-    .sort((a, b) => a.closing!.localeCompare(b.closing!))[0];
-  return (
-    <dl className="grid grid-cols-2 gap-2.5 md:gap-3 xl:grid-cols-4">
-      <BigNumber name={t("Waiting for your decision")} isImportant={waiting > 0}>
-        {waiting}
-      </BigNumber>
-      <BigNumber name={t("Open tenders")}>{openTenders.length}</BigNumber>
-      <BigNumber name={t("Total value")}>{sar(totalValue)}</BigNumber>
-      {nextToClose && <BigNumber name={t("Next to close")}>{day(nextToClose.closing!)}</BigNumber>}
-    </dl>
-  );
-}
-
-/** The important one is a green block, because it needs something from you. */
-const BigNumber = ({ name, isImportant, children }: { name: string; isImportant?: boolean; children: ReactNode }) => (
-  <div
-    className={cn(
-      "flex min-h-28 flex-col justify-between gap-4 rounded-xl p-4 md:min-h-32 md:p-5",
-      isImportant ? "bg-go text-ink" : "border bg-card",
-    )}
-  >
-    <dt className={cn("text-sm", !isImportant && "text-muted-foreground")}>{name}</dt>
-    <dd className="text-xl leading-none font-light tracking-[-0.03em] whitespace-nowrap tabular-nums sm:text-3xl">
-      {children}
-    </dd>
-  </div>
-);
 
 function TendersTable({ tenders }: { tenders: Tender[] }) {
   return (
@@ -136,7 +105,7 @@ function TendersTable({ tenders }: { tenders: Tender[] }) {
       <Table>
         <TableHeader>
           <TableRow className="hover:bg-transparent">
-            <TableHead className="ps-4">{t("Tender")}</TableHead>
+            <TableHead className="ps-4 md:ps-5">{t("Tender")}</TableHead>
             <TableHead className="hidden text-end md:table-cell">{t("Value")}</TableHead>
             <TableHead className="hidden ps-8 md:table-cell">{t("Closes")}</TableHead>
             <TableHead className="hidden sm:table-cell">{t("Last advice")}</TableHead>
@@ -147,8 +116,8 @@ function TendersTable({ tenders }: { tenders: Tender[] }) {
           </TableRow>
         </TableHeader>
         <TableBody>
-          {tenders.map((tender) => (
-            <TenderRow key={tender.id} tender={tender} />
+          {tenders.map((tender, i) => (
+            <TenderRow key={tender.id} tender={tender} order={i} />
           ))}
         </TableBody>
       </Table>
@@ -156,29 +125,38 @@ function TendersTable({ tenders }: { tenders: Tender[] }) {
   );
 }
 
-function TenderRow({ tender }: { tender: Tender }) {
+const MotionRow = motion.create(TableRow);
+
+function TenderRow({ tender, order }: { tender: Tender; order: number }) {
   const lastResult = tender.runs.find((run) => run.decision);
   const lastRun = tender.runs[0];
   return (
-    <TableRow className="group relative">
-      <TableCell className="py-3 ps-4 whitespace-normal">
-        <div className="flex items-center gap-3">
-          <OrganizationLogo of={tender} />
+    <MotionRow
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ delay: Math.min(order, 9) * 0.035, duration: 0.3, ease: "easeOut" }}
+      className="group relative"
+    >
+      <TableCell className="py-3.5 ps-4 whitespace-normal md:ps-5">
+        <div className="flex items-center gap-4">
+          <OrganizationLogo
+            of={tender}
+            className="size-12 rounded-xl p-1.5 transition-transform duration-300 group-hover:scale-105"
+          />
           <div className="min-w-0">
             {/* the link covers the whole row */}
             <a
               href={`#/tenders/${tender.id}`}
-              className="font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
+              className="text-base font-medium outline-none after:absolute after:inset-0 focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-inset"
             >
               {both(tender, "title")}
             </a>
             <p className="text-[0.8125rem] text-muted-foreground">
               {both(tender, "agency")}
-              {tender.value && <span className="md:hidden"> · {sar(tender.value)}</span>}
+              {tender.sector && ` · ${both(tender, "sector")}`}
+              {tender.value && <span className="whitespace-nowrap md:hidden"> · {sar(tender.value)}</span>}
             </p>
-            {lastResult?.decision && (
-              <DecisionLabel decision={lastResult.decision} className="mt-1 text-[0.8125rem] sm:hidden" />
-            )}
+            {lastResult?.decision && <DecisionBlock decision={lastResult.decision} className="mt-2 sm:hidden" />}
           </div>
         </div>
       </TableCell>
@@ -197,7 +175,7 @@ function TenderRow({ tender }: { tender: Tender }) {
       </TableCell>
       <TableCell className="hidden sm:table-cell">
         {lastResult?.decision ? (
-          <DecisionLabel decision={lastResult.decision} />
+          <DecisionBlock decision={lastResult.decision} />
         ) : (
           <span className="text-muted-foreground">{t("Not checked yet")}</span>
         )}
@@ -209,6 +187,6 @@ function TenderRow({ tender }: { tender: Tender }) {
           aria-hidden
         />
       </TableCell>
-    </TableRow>
+    </MotionRow>
   );
 }

@@ -41,6 +41,13 @@ export default function TenderPage({ id, settings }: { id: string; settings: Set
           </span>
         }
       />
+      {tender.practice && (
+        <p className="rounded-xl bg-muted px-4 py-3 text-sm">
+          {t("This is an example, made for this demo. {name} did not write or publish it.", {
+            name: both(tender, "agency"),
+          })}
+        </p>
+      )}
       <FactRow>
         <Fact name={t("Value")}>{tender.value ? sar(tender.value) : t("We name the price")}</Fact>
         {tender.months && <Fact name={t("Contract length")}>{t("{n} months", { n: tender.months })}</Fact>}

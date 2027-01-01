@@ -18,6 +18,7 @@ os.environ |= {
     "OPENAI_API_KEY": "",
     "LANGFUSE_PUBLIC_KEY": "",
     "LANGFUSE_SECRET_KEY": "",
+    "TRACE_CONTENT": "demo",
 }
 
 import pytest

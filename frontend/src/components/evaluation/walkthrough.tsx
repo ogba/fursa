@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState } from "react";
 import { AdviceBlock } from "@/components/evaluation/advice-block";
 import { SlideFacts } from "@/components/evaluation/slide-facts";
+import { StripeNav } from "@/components/shared/stripe-nav";
 import { Button } from "@/components/ui/button";
 import type { Run, Step, Tender } from "@/lib/api";
 import { getLang, t } from "@/lib/i18n";
@@ -44,7 +45,17 @@ export function Walkthrough({ run, tender, events }: { run: Run; tender: Tender;
       className="dark @container flex flex-col overflow-hidden rounded-4xl border bg-background text-foreground lg:h-[calc(100svh-17rem)] lg:max-h-[50rem] lg:min-h-[36rem]"
       aria-label={t("Walkthrough")}
     >
-      <Progress slides={slides} index={index} goTo={goTo} />
+      <StripeNav
+        label={t("Slides")}
+        index={index}
+        goTo={goTo}
+        items={slides.map((s, i) => ({
+          key: s.topic,
+          name: s.name,
+          // a slide you have seen keeps the colour of its answer
+          color: i <= index ? STRIPE_TONES[toneOf(s)] : "text-chart-2 opacity-50",
+        }))}
+      />
       <AnimatePresence mode="wait" initial={false}>
         <motion.article
           key={slide.topic}
@@ -100,54 +111,6 @@ export function Walkthrough({ run, tender, events }: { run: Run; tender: Tender;
     </section>
   );
 }
-
-type ProgressProps = { slides: Slide[]; index: number; goTo: (index: number) => void };
-
-/** Where you are. A slide you have seen keeps the colour of its answer, and the open one is a full block. */
-const Progress = ({ slides, index, goTo }: ProgressProps) => (
-  <nav className="px-4 pt-4 @2xl:px-6 @2xl:pt-6 @5xl:px-8" aria-label={t("Slides")}>
-    <ol className="flex gap-1 @2xl:gap-1.5">
-      {slides.map((slide, i) => (
-        <li
-          key={slide.topic}
-          className={cn(
-            "min-w-0 basis-0 transition-[flex-grow] duration-300 ease-out",
-            i === index ? "grow-[1.6]" : "grow",
-          )}
-        >
-          <button
-            onClick={() => goTo(i)}
-            aria-current={i === index ? "step" : undefined}
-            aria-label={slide.name}
-            className="group grid w-full gap-2 rounded-sm text-start outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-4 focus-visible:ring-offset-background"
-          >
-            <span
-              className={cn(
-                "block h-7 transition-opacity duration-300 @2xl:h-9",
-                i <= index ? STRIPE_TONES[toneOf(slide)] : "text-chart-2 opacity-50",
-                i === index ? "rounded-[3px] bg-current" : "stripes group-hover:opacity-100",
-              )}
-            />
-            <span
-              className={cn(
-                "truncate text-[0.8125rem] @max-3xl:hidden",
-                i === index ? "text-foreground" : "text-muted-foreground group-hover:text-foreground",
-              )}
-            >
-              {slide.name}
-            </span>
-          </button>
-        </li>
-      ))}
-    </ol>
-    <p className="mt-2.5 flex justify-between text-[0.8125rem] @3xl:hidden">
-      {slides[index].name}
-      <span className="text-muted-foreground tabular-nums" dir="ltr">
-        {index + 1} / {slides.length}
-      </span>
-    </p>
-  </nav>
-);
 
 /** The question at the top, and its answer in one figure and one sentence. */
 function Answer({ slide }: { slide: Slide }) {

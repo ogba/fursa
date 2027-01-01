@@ -20,12 +20,12 @@ import type { Decision, RunStatus } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import * as words from "@/lib/words";
 
-export const DECISION_LOOKS: Record<Decision, { Icon: LucideIcon; color: string; block: string }> = {
-  bid: { Icon: CircleCheck, color: "text-success", block: "bg-go" },
-  bid_with_partner: { Icon: Handshake, color: "text-success", block: "bg-go" },
-  raise_price: { Icon: TrendingUp, color: "text-warning", block: "bg-wait" },
-  no_bid: { Icon: Ban, color: "text-danger", block: "bg-stop" },
-  ask_first: { Icon: MessageCircleQuestion, color: "text-info", block: "bg-ask" },
+export const DECISION_LOOKS: Record<Decision, { Icon: LucideIcon; color: string; block: string; stripe: string }> = {
+  bid: { Icon: CircleCheck, color: "text-success", block: "bg-go", stripe: "text-go" },
+  bid_with_partner: { Icon: Handshake, color: "text-success", block: "bg-go", stripe: "text-go" },
+  raise_price: { Icon: TrendingUp, color: "text-warning", block: "bg-wait", stripe: "text-wait" },
+  no_bid: { Icon: Ban, color: "text-danger", block: "bg-stop", stripe: "text-stop" },
+  ask_first: { Icon: MessageCircleQuestion, color: "text-info", block: "bg-ask", stripe: "text-ask" },
 };
 
 export function DecisionLabel({ decision, className }: { decision: Decision; className?: string }) {
@@ -33,6 +33,23 @@ export function DecisionLabel({ decision, className }: { decision: Decision; cla
   return (
     <span className={cn("inline-flex items-center gap-1.5 font-medium", className)}>
       <Icon className={cn("size-4 shrink-0", color)} aria-hidden />
+      {words.decision(decision)}
+    </span>
+  );
+}
+
+/** The advice on its colour, for a list that people scan. */
+export function DecisionBlock({ decision, className }: { decision: Decision; className?: string }) {
+  const { Icon, block } = DECISION_LOOKS[decision];
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[0.8125rem] font-medium whitespace-nowrap text-ink",
+        block,
+        className,
+      )}
+    >
+      <Icon className="size-4 shrink-0" aria-hidden />
       {words.decision(decision)}
     </span>
   );
