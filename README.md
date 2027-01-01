@@ -10,8 +10,8 @@
 <p align="center">An AI agent that helps a company decide which tenders to bid for.</p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/walkthrough-dark.png">
-  <img src="docs/images/walkthrough-light.png" alt="The walkthrough of a tender, with the advice and the answers behind it">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/tenders-dark.png">
+  <img src="docs/images/tenders-light.png" alt="The first page: the tenders that need a decision now">
 </picture>
 
 ## What it does
@@ -25,16 +25,18 @@ Before a company bids for a tender, it has to know if it can win the work and ea
 
 A person makes the final decision. You can follow every step of the agent, and chat with it about the result. The screens are in English and Arabic.
 
-> The company, its rules and its past bids are invented for this demo.
+> The bidding company, its rules, its past bids and the six example tenders are made for this demo. The organisations named in the example tenders did not write or publish them, and have no link to this project. Their logos belong to them.
+>
+> The Etimad section on the first page shows an idea. Fursa does not collect tenders from Etimad yet.
 
 ## Screens
 
 | | |
 |---|---|
-| ![The list of tenders](docs/images/tenders.png) | ![The advice, with the chat beside it](docs/images/recommendation.png) |
-| **Tenders.** Every tender, its last advice, and what waits for you. | **Recommendation.** The advice, the numbers behind it, and a chat about the tender. |
+| ![The walkthrough of a tender](docs/images/walkthrough.png) | ![The advice, with the chat beside it](docs/images/recommendation.png) |
+| **Walkthrough.** One question on each slide, and the advice at the end. | **Recommendation.** The advice, the numbers behind it, and a chat about the tender. |
 | ![The profit in the walkthrough](docs/images/profit.png) | ![The steps of the agent](docs/images/execution.png) |
-| **Walkthrough.** One question on each slide, from the tender to the advice. | **Execution.** Each step of the agent, with a replay. |
+| **Profit.** Where the money goes, and the margin of each way to do the work. | **Execution.** Each step of the agent, with a replay. |
 
 ## Run it
 
